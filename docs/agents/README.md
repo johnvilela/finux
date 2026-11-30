@@ -18,6 +18,7 @@ The folder [skills](../../skills) has the workflows that use these files:
 | `finux-log-transactions` | Turn loose text or a receipt into transactions |
 | `finux-import-statement` | Import a bank or card statement: CSV, OFX, PDF or pasted text |
 | `finux-period-review` | Report a month or a year |
+| `finux-status` | Summarize today: overdue bills, bills due before the month ends, account totals, free money and a forecast until the end of the month |
 | `finux-credit-card-bills` | See the bills of the credit cards and pay them |
 | `finux-coach` | Analyze spending and warn about debts and bills |
 | `finux-notes` | Write short notes with an optional reminder, tell the due ones and mark them as done |

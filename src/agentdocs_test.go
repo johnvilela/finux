@@ -24,7 +24,7 @@ const (
 
 // skillNames lists the skills the repository must have.
 var skillNames = []string{
-	"finux-coach", "finux-credit-card-bills", "finux-import-statement", "finux-log-transactions", "finux-notes", "finux-period-review",
+	"finux-coach", "finux-credit-card-bills", "finux-import-statement", "finux-log-transactions", "finux-notes", "finux-period-review", "finux-status",
 	"finux-tidy-transactions",
 }
 
