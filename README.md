@@ -103,7 +103,7 @@ go vet ./...
 
 ```sh
 make prod
-./bin/finux
+./bin/finux --help
 ```
 
 Output:
@@ -119,6 +119,8 @@ Output:
 Your personal finance manager
 
 Usage: finux [command]
+
+In a terminal, 'finux' without a command opens the dashboard.
 
 Commands:
   init              Set up the database
@@ -964,6 +966,38 @@ or a thing to do. You write it, or an AI agent writes it for you.
   list their open notes. A permanent delete of the record leaves the notes;
   they lose the link.
 - **Source**: a note tells who wrote it, you or an AI agent.
+
+## Dashboard
+
+In a terminal, `finux` without a command opens the dashboard: one screen
+with six panels. It shows one currency at a time and it changes no data.
+
+```sh
+./bin/finux
+```
+
+| Panel | Shows |
+| --- | --- |
+| 1 Month | The incomes, the expenses and the net of the month, and a chart of the expenses of each day |
+| 2 Accounts | The balance of each account and the total of the currency |
+| 3 Top expenses | The expenses of each category, the largest first |
+| 4 To pay | The bills of the credit cards and the scheduled transactions, until the month ends. `!` marks a late one |
+| 5 Budgets & goals | The progress of each budget of today and each goal |
+| 6 Cards & notes | The limit in use of each credit card, and the notes with a reminder in the month |
+
+| Key | Does |
+| --- | --- |
+| `1` to `6`, `tab` | Move the focus to a panel |
+| `↑` `↓` or `k` `j` | Scroll the panel that has the focus |
+| `←` `→` or `h` `l` | Show the month before or after |
+| `t` | Go back to the month of today |
+| `c` | Change the currency |
+| `r` | Read the data again |
+| `q`, `esc` | Quit |
+
+The panels 2, 4, 5 and 6 are always as they are today, also in another
+month. The dashboard leaves out the accounts and the credit cards of other
+persons. When the output is not a terminal, `finux` shows the help.
 
 ## Resume
 

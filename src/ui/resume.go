@@ -44,6 +44,9 @@ type Resume struct {
 	Bills    []ResumeBill
 	Budgets  []budget.Budget
 	Goals    []goal.Goal
+	// Cards holds the credit cards with their limit in use, for the
+	// dashboard.
+	Cards []card.Card
 	// Scheduled holds the occurrences of the schedules that wait, up to
 	// the date ScheduledUntil, the oldest first.
 	Scheduled      []ResumeOccurrence
@@ -99,6 +102,9 @@ type ResumeFlow struct {
 	Income, Expenses int64
 	// Categories holds the expenses of each category, the largest first.
 	Categories []ResumeCategory
+	// Daily holds the expenses of each day of the month: the first day
+	// is at 0.
+	Daily [31]int64
 }
 
 // Net returns the incomes less the expenses.

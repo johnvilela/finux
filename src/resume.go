@@ -119,6 +119,9 @@ func monthFlows(views []transaction.View) []ui.ResumeFlow {
 			continue
 		}
 		flow.Expenses -= view.Amount
+		if day, err := time.Parse("2006-01-02", view.Date); err == nil {
+			flow.Daily[day.Day()-1] -= view.Amount
+		}
 		group := spent[currency][view.CategoryID]
 		if group == nil {
 			group = &ui.ResumeCategory{Category: view.Category}
@@ -199,6 +202,7 @@ func gatherResume(db *gorm.DB, resume *ui.Resume) error {
 	if !resume.All {
 		owners = card.Mine(owners)
 	}
+	resume.Cards = owners
 	for _, owner := range owners {
 		bills, err := cards.Bills(owner.ID)
 		if err != nil {
@@ -228,4 +232,27 @@ func gatherResume(db *gorm.DB, resume *ui.Resume) error {
 	}
 	resume.Goals, err = goal.NewStore(db).List(false)
 	return err
+}
+
+// runDashboard opens the dashboard: the screen of 'finux' without a
+// command. Without a database that it can read, it shows the help.
+func runDashboard(io streams) int {
+	db, err := openLedger(io)
+	if err != nil {
+		write(io, welcome())
+		return exitStatus(io, "dashboard", err)
+	}
+	defer closeDatabase(db)
+	load := func(month string) (ui.Resume, error) {
+		resume := ui.Resume{Today: today(), Month: month}
+		return resume, gatherResume(db, &resume)
+	}
+	resume, err := load(today()[:len("2006-01")])
+	if err == nil {
+		_, err = program(ui.NewDashboard(resume, load))
+	}
+	if err != nil {
+		return exitStatus(io, "dashboard", err)
+	}
+	return 0
 }

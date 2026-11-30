@@ -1,8 +1,12 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"finux/src/storage"
+	"finux/src/ui"
 )
 
 // The tests use the database of newCardsHome: the account NU in BRL with
@@ -168,5 +172,33 @@ func TestTransactionsLeaveOutOtherPersons(t *testing.T) {
 	h.has(goal, "R$ 400,00", "Mine saved")
 	if strings.Contains(goal, "Hers saved") {
 		t.Errorf("goal details have a transaction of another person:\n%s", goal)
+	}
+}
+
+// The dashboard also needs the expenses of each day and the limit in
+// use of the credit cards.
+func TestResumeGathersTheDaysAndTheCards(t *testing.T) {
+	h := newCardsHome(t)
+	for _, add := range [][]string{{"Market", "300", "NU", "10/11/2026"}, {"Bread", "20", "NU", "10/11/2026"}, {"Dinner", "100", "VISA", "15/11/2026"}, {"Rent", "1000", "NU", "10/10/2026"}} {
+		h.ok("tx", "a", "--title", add[0], "--value", add[1], "--account", add[2], "--category", "FOOD", "--date", add[3])
+	}
+	db, err := storage.Open(filepath.Join(h.home, "finux.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDatabase(db)
+	resume := ui.Resume{Today: "2026-11-17", Month: "2026-11"}
+	if err := gatherResume(db, &resume); err != nil {
+		t.Fatal(err)
+	}
+	if len(resume.Flows) != 1 {
+		t.Fatalf("flows = %+v, want one in BRL", resume.Flows)
+	}
+	daily, want := resume.Flows[0].Daily, [31]int64{9: 32000, 14: 10000}
+	if daily != want {
+		t.Errorf("daily = %v, want %v", daily, want)
+	}
+	if len(resume.Cards) != 1 || resume.Cards[0].Code != "VISA" || resume.Cards[0].Used != 10000 || resume.Cards[0].Limit != 500000 {
+		t.Errorf("cards = %+v, want VISA with R$ 100,00 of R$ 5.000,00", resume.Cards)
 	}
 }

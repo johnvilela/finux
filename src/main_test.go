@@ -21,6 +21,8 @@ Your personal finance manager
 
 Usage: finux [command]
 
+In a terminal, 'finux' without a command opens the dashboard.
+
 Commands:
   init              Set up the database
   config            Change the settings and set up AI agents
