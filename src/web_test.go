@@ -54,13 +54,13 @@ func TestWebServesThePage(t *testing.T) {
 	if page.Code != 200 || !strings.HasPrefix(page.Header().Get("Content-Type"), "text/html") {
 		t.Fatalf("page = %d %q", page.Code, page.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"<title>Finux</title>", `src="app.js"`, `href="app.css"`, `<summary>View filters</summary>`, `<h1 id="page-title">Overview</h1>`} {
+	for _, want := range []string{"<title>Finux</title>", `src="app.js"`, `src="pt-BR.js"`, `<html lang="en">`, `value="pt-BR"`, `id="language"`, `href="app.css"`, `<summary>View filters</summary>`, `<h1 id="page-title">Overview</h1>`} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
 	// The page loads nothing from other computers.
-	for _, file := range []string{"/", "/app.js", "/app.css"} {
+	for _, file := range []string{"/", "/app.js", "/pt-BR.js", "/app.css"} {
 		got := webGet(t, handler, http.MethodGet, file, nil)
 		if got.Code != 200 || got.Body.Len() == 0 {
 			t.Errorf("%s = %d with %d bytes", file, got.Code, got.Body.Len())

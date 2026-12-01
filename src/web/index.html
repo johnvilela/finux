@@ -7,6 +7,7 @@
 <title>Finux</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app.css">
+<script src="pt-BR.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -21,6 +22,10 @@
     </nav>
     <div class="tools">
       <span class="updated" id="updated" aria-live="polite"></span>
+      <select id="language" class="ghost" aria-label="Language">
+        <option value="en" lang="en">English</option>
+        <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+      </select>
       <button type="button" class="ghost" id="reload" title="Read the data again">Reload</button>
       <button type="button" class="ghost" id="theme" title="Change the theme">Theme</button>
     </div>
@@ -40,6 +45,6 @@
 </main>
 <footer class="wrap foot" id="foot"></footer>
 <div class="tip" id="tip" hidden></div>
-<noscript><p class="wrap empty">This page needs JavaScript to show your data.</p></noscript>
+<noscript><p class="wrap empty">This page needs JavaScript to show your data. <span lang="pt-BR">Ative o JavaScript para ver seus dados.</span></p></noscript>
 </body>
 </html>

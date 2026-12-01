@@ -5,14 +5,14 @@
   const SVG = 'http://www.w3.org/2000/svg';
   const VIEWS = ['overview', 'transactions', 'cards', 'plans'];
   const PAGE = 200;
-  const TYPES = [['', 'All'], ['expense', 'Expenses'], ['income', 'Incomes'], ['transfer', 'Transfers'], ['payment', 'Payments']];
+  const types = () => [['', msg('All')], ['expense', msg('Expenses')], ['income', msg('Incomes')], ['transfer', msg('Transfers')], ['payment', msg('Payments')]];
 
   const state = {
     data: null, error: '', loadedAt: 0, view: 'overview',
-    theme: 'system', currency: '', others: false,
+    language: 'en', theme: 'system', currency: '', others: false,
     period: { mode: 'month', month: '', from: '', to: '' },
     tx: newFilter(),
-    allBills: {},
+    allBills: {}, cardFilter: '',
   };
 
   function newFilter() {
@@ -21,6 +21,8 @@
 
   // --- Small tools -----------------------------------------------------
 
+  const tr = (english, portuguese) => state.language === 'pt-BR' ? portuguese : english;
+  const msg = (english) => tr(english, finuxPortuguese[english]);
   const $ = (id) => document.getElementById(id);
 
   function add(parent, kids) {
@@ -53,13 +55,14 @@
 
   function remember() {
     try {
-      localStorage.setItem('finux', JSON.stringify({ theme: state.theme, currency: state.currency, others: state.others }));
+      localStorage.setItem('finux', JSON.stringify({ language: state.language, theme: state.theme, currency: state.currency, others: state.others }));
     } catch { /* The page works without the storage. */ }
   }
 
   function recall() {
     try {
       const saved = JSON.parse(localStorage.getItem('finux') || '{}');
+      if (saved.language === 'pt-BR') state.language = saved.language;
       if (['system', 'light', 'dark'].includes(saved.theme)) state.theme = saved.theme;
       if (typeof saved.currency === 'string') state.currency = saved.currency;
       state.others = saved.others === true;
@@ -77,12 +80,22 @@
   const daysBetween = (a, b) => Math.round((asDate(b) - asDate(a)) / 864e5);
   const dm = (iso) => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '';
   const dmy = (iso) => iso ? dm(iso) + '/' + iso.slice(0, 4) : '';
-  const words = (options) => new Intl.DateTimeFormat('en', { timeZone: 'UTC', ...options });
+  const words = (options) => new Intl.DateTimeFormat(state.language, { timeZone: 'UTC', ...options });
   const monthLong = (month) => words({ month: 'long', year: 'numeric' }).format(asDate(month + '-01'));
   const monthShort = (month) => words({ month: 'short' }).format(asDate(month + '-01'));
   const dayLong = (iso) => words({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(asDate(iso));
   const bill = (period) => period ? period.slice(5, 7) + '/' + period.slice(0, 4) : '';
-  const plural = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's');
+  const nouns = {
+    account: ['conta', 'contas'], payment: ['pagamento', 'pagamentos'], day: ['dia', 'dias'],
+    'more account': ['outra conta', 'outras contas'], category: ['categoria', 'categorias'],
+    'more category': ['outra categoria', 'outras categorias'], transaction: ['transação', 'transações'],
+    budget: ['orçamento', 'orçamentos'], goal: ['meta', 'metas'], time: ['vez', 'vezes'],
+    'open note': ['nota em aberto', 'notas em aberto'],
+  };
+  function plural(n, noun) {
+    const english = n === 1 ? noun : (noun + 's').replace('categorys', 'categories');
+    return n + ' ' + tr(english, nouns[noun][n === 1 ? 0 : 1]);
+  }
 
   // period returns the dates in view, and the dates before them that
   // the numbers compare with.
@@ -91,8 +104,8 @@
     if (p.mode === 'range' && p.from && p.to && p.from <= p.to) {
       const days = daysBetween(p.from, p.to) + 1;
       return {
-        from: p.from, to: p.to, upTo: p.to, label: dmy(p.from) + ' to ' + dmy(p.to),
-        before: { from: addDays(p.from, -days), to: addDays(p.from, -1), label: 'vs the ' + plural(days, 'day') + ' before' },
+        from: p.from, to: p.to, upTo: p.to, label: dmy(p.from) + msg(' to ') + dmy(p.to),
+        before: { from: addDays(p.from, -days), to: addDays(p.from, -1), label: msg('vs the ') + plural(days, 'day') + tr(' before', days === 1 ? ' anterior' : ' anteriores') },
       };
     }
     const month = p.month, previous = addMonths(month, -1);
@@ -170,7 +183,7 @@
   function change(now, before, label) {
     if (!before || before <= 0) return '';
     const percent = Math.round(((now - before) / before) * 100);
-    if (percent === 0) return 'the same ' + label.replace('vs', 'as');
+    if (percent === 0) return tr('the same ' + label.replace('vs', 'as'), ('sem alteração ' + label).trim());
     return (percent > 0 ? '▲ ' : '▼ ') + Math.min(Math.abs(percent), 999) + '% ' + label;
   }
 
@@ -192,7 +205,7 @@
       }
       if (!state.period.month) state.period.month = state.data.today.slice(0, 7);
     } catch (error) {
-      state.error = 'Finux gave no data: ' + error.message + '. Make sure that the daemon runs: finux daemon status.';
+      state.error = error.message;
     }
     render();
   }
@@ -230,7 +243,7 @@
     const summary = h('summary');
     const title = () => { replace(summary, label, chosen.size ? ' · ' + chosen.size : ''); menu.dataset.on = chosen.size ? '1' : ''; };
     const menu = h('details', { class: 'pick', id }, summary, h('div', { class: 'menu' },
-      options.length === 0 && h('div', { class: 'none' }, 'Nothing to choose'),
+      options.length === 0 && h('div', { class: 'none' }, msg('Nothing to choose')),
       options.map((option) => h('label', null,
         h('input', {
           type: 'checkbox', checked: chosen.has(option.value),
@@ -257,7 +270,7 @@
   function setTheme() {
     if (state.theme === 'system') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.setAttribute('data-theme', state.theme);
-    $('theme').textContent = 'Theme: ' + state.theme;
+    $('theme').textContent = tr('Theme: ' + state.theme, 'Tema: ' + { system: 'sistema', light: 'claro', dark: 'escuro' }[state.theme]);
   }
 
   function go(view) {
@@ -271,23 +284,23 @@
     const today = state.data.today;
     replace($('bar'),
       timed && p.mode === 'month' && h('div', { class: 'stepper' },
-        h('button', { type: 'button', class: 'btn', 'aria-label': 'The month before', onclick: () => step(-1) }, '‹'),
+        h('button', { type: 'button', class: 'btn', 'aria-label': msg('The month before'), onclick: () => step(-1) }, '‹'),
         h('span', { class: 'label' }, monthLong(p.month)),
-        h('button', { type: 'button', class: 'btn', 'aria-label': 'The next month', onclick: () => step(1) }, '›'),
-        p.month !== today.slice(0, 7) && h('button', { type: 'button', class: 'ghost', onclick: () => { p.month = today.slice(0, 7); render(); } }, 'Today')),
+        h('button', { type: 'button', class: 'btn', 'aria-label': msg('The next month'), onclick: () => step(1) }, '›'),
+        p.month !== today.slice(0, 7) && h('button', { type: 'button', class: 'ghost', onclick: () => { p.month = today.slice(0, 7); render(); } }, msg('Today'))),
       timed && p.mode === 'range' && h('div', { class: 'field' },
-        h('input', { type: 'date', id: 'from', 'aria-label': 'From', value: p.from, onchange: (e) => { p.from = e.target.value; render(); } }),
-        'to',
-        h('input', { type: 'date', id: 'to', 'aria-label': 'To', value: p.to, onchange: (e) => { p.to = e.target.value; render(); } })),
-      timed && segments([['month', 'Month'], ['range', 'Dates']], p.mode, (mode) => {
+        h('input', { type: 'date', id: 'from', 'aria-label': msg('From'), value: p.from, onchange: (e) => { p.from = e.target.value; render(); } }),
+        msg('to'),
+        h('input', { type: 'date', id: 'to', 'aria-label': msg('To'), value: p.to, onchange: (e) => { p.to = e.target.value; render(); } })),
+      timed && segments([['month', msg('Month')], ['range', msg('Dates')]], p.mode, (mode) => {
         if (mode === 'range' && !p.from) { p.from = p.month + '-01'; p.to = lastDay(p.month); }
         p.mode = mode;
         render();
       }),
       h('span', { class: 'grow' }),
-      h('label', { class: 'check', title: 'Show the accounts, the credit cards and the transactions of other persons' },
+      h('label', { class: 'check', title: msg('Show the accounts, the credit cards and the transactions of other persons') },
         h('input', { type: 'checkbox', id: 'others', checked: state.others, onchange: (e) => { state.others = e.target.checked; remember(); load(); } }),
-        'Other persons'),
+        msg('Other persons')),
       currencies().length > 1 && segments(currencies().map((code) => [code, code]), state.currency, (code) => {
         state.currency = code;
         state.tx.places.clear();
@@ -332,14 +345,14 @@
     }
     const passed = list.filter((b) => b.from <= today);
     const total = list.reduce((sum, b) => sum + Math.max(b.value, 0), 0);
-    if (total <= 0) return { node: h('p', { class: 'empty' }, 'No expenses in these dates.'), unit, note: '' };
+    if (total <= 0) return { node: h('p', { class: 'empty' }, msg('No expenses in these dates.')), unit, note: '' };
     const average = total / Math.max(passed.length, 1);
     const top = niceTop(Math.max(...list.map((b) => b.value)));
     const W = Math.max(box.clientWidth || 640, 280), H = 232, left = 44, right = 6, up = 14, down = 22;
     const inner = W - left - right, tall = H - up - down, slot = inner / list.length;
     const wide = Math.max(2, Math.min(slot - 2, 26));
     const y = (value) => up + tall - (Math.max(value, 0) / top) * tall;
-    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Expenses of each ' + unit + ', ' + p.label });
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': msg('Expenses of each ') + unitName(unit) + ', ' + p.label });
     for (const line of [0, top / 2, top]) {
       svg.append(s('line', { class: 'gridline', x1: left, x2: W - right, y1: y(line), y2: y(line) }),
         s('text', { x: left - 6, y: y(line) + 4, 'text-anchor': 'end' }, short(line, code)));
@@ -366,10 +379,10 @@
     });
     if (average < top) {
       svg.append(s('line', { class: 'avg', x1: left, x2: W - right, y1: y(average), y2: y(average) }),
-        s('text', { class: 'avg-label', x: W - right, y: y(average) - 5, 'text-anchor': 'end' }, 'average'));
+        s('text', { class: 'avg-label', x: W - right, y: y(average) - 5, 'text-anchor': 'end' }, msg('average')));
     }
     const most = list.reduce((a, b) => (b.value > a.value ? b : a));
-    return { node: svg, unit, note: 'average ' + money(Math.round(average), code) + ' a ' + unit + ' · most ' + money(most.value, code) + ' on ' + (unit === 'day' ? dm(most.from) : most.label) };
+    return { node: svg, unit, note: msg('average ') + money(Math.round(average), code) + msg(' a ') + unitName(unit) + msg(' · most ') + money(most.value, code) + msg(' on ') + (unit === 'day' ? dm(most.from) : most.label) };
   }
 
   // drill opens the transactions with some filters.
@@ -389,28 +402,28 @@
     return h('li', { class: due.owner ? 'other' : '' },
       h('span', { class: 'date' }, dm(due.date)),
       chip(due.code),
-      h('span', { class: 'main' }, due.title, due.owner && ' (' + due.owner + ')', due.on_card && h('span', { class: 'faint' }, ' · on a card')),
-      level && pill(due.status === 'overdue' ? 'Late' : 'Today', level),
+      h('span', { class: 'main' }, due.kind === 'bill' ? due.title.replace(/^Bill /, msg('Bill ')) : due.title, due.owner && ' (' + due.owner + ')', due.on_card && h('span', { class: 'faint' }, msg(' · on a card'))),
+      level && pill(due.status === 'overdue' ? msg('Late') : msg('Today'), level),
       amount(due.amount.minor, due.currency, true));
   }
 
   function attention(code, dues) {
     const d = state.data, items = [];
     const late = dues.filter((due) => due.status === 'overdue' && due.amount.minor < 0);
-    if (late.length) items.push([pill('Late', 'crit'), plural(late.length, 'payment') + ' late', money(-late.reduce((sum, due) => sum + due.amount.minor, 0), code)]);
-    for (const a of d.accounts) if (a.currency === code && a.balance.minor < 0) items.push([pill('Below zero', 'crit'), a.name, a.balance.formatted]);
+    if (late.length) items.push([pill(msg('Late'), 'crit'), plural(late.length, 'payment') + msg(' late'), money(-late.reduce((sum, due) => sum + due.amount.minor, 0), code)]);
+    for (const a of d.accounts) if (a.currency === code && a.balance.minor < 0) items.push([pill(msg('Below zero'), 'crit'), a.name, a.balance.formatted]);
     for (const b of d.budgets) {
       if (b.currency !== code || !b.current || b.current.level === 'ok' || b.status === 'ended') continue;
       const over = b.current.level === 'over';
-      items.push([pill(over ? 'Over' : 'Near', over ? 'crit' : 'warn'), 'Budget ' + b.title,
-        over ? b.current.over.formatted + ' over' : b.current.percent + '% · ' + b.current.remaining.formatted + ' left']);
+      items.push([pill(over ? msg('Over') : msg('Near'), over ? 'crit' : 'warn'), msg('Budget ') + b.title,
+        over ? b.current.over.formatted + msg(' over') : b.current.percent + '% · ' + b.current.remaining.formatted + msg(' left')]);
     }
     for (const c of d.credit_cards) {
       const percent = c.limit.minor > 0 ? Math.round((c.used.minor / c.limit.minor) * 100) : 0;
-      if (c.currency === code && percent >= 70) items.push([pill('Limit', percent >= 90 ? 'crit' : 'warn'), c.name + (c.owner ? ' (' + c.owner + ')' : ''), percent + '% of the limit in use']);
+      if (c.currency === code && percent >= 70) items.push([pill(msg('Limit'), percent >= 90 ? 'crit' : 'warn'), c.name + (c.owner ? ' (' + c.owner + ')' : ''), percent + msg('% of the limit in use')]);
     }
-    for (const n of d.notes) if (n.status === 'due') items.push([pill('Note', 'warn'), n.title, 'since ' + dm(n.remind_on)]);
-    if (!items.length) return h('p', { class: 'empty' }, 'Nothing needs your attention today.');
+    for (const n of d.notes) if (n.status === 'due') items.push([pill(msg('Note'), 'warn'), n.title, msg('since ') + dm(n.remind_on)]);
+    if (!items.length) return h('p', { class: 'empty' }, msg('Nothing needs your attention today.'));
     return h('ul', { class: 'rows' }, items.map(([mark, text, fact]) => h('li', null, mark, h('span', { class: 'main' }, text), h('span', { class: 'muted' }, fact))));
   }
 
@@ -420,21 +433,21 @@
     const within = (from, to) => mine.filter((t) => t.date >= from && t.date <= to);
     const inView = within(p.from, p.to), now = flows(inView), sofar = flows(within(p.from, p.upTo)), before = flows(within(p.before.from, p.before.to));
     const net = now.income - now.expenses;
-    const saved = now.income > 0 && net >= 0 ? Math.round((net / now.income) * 100) + '% of the income saved' : net < 0 ? 'more spent than received' : '';
+    const saved = now.income > 0 && net >= 0 ? Math.round((net / now.income) * 100) + msg('% of the income saved') : net < 0 ? msg('more spent than received') : '';
 
     const chartBox = h('div', { class: 'chart' });
     const chartPanel = h('section', { class: 'panel' });
     const draw = () => {
       const made = chart(chartBox, inView.filter((t) => t.type === 'expense'), p);
       replace(chartBox, made.node);
-      replace(chartPanel, h('h3', null, 'Expenses of each ' + made.unit, h('small', null, made.note)), h('div', { class: 'body' }, chartBox));
+      replace(chartPanel, h('h3', null, msg('Expenses of each ') + unitName(made.unit), h('small', null, made.note)), h('div', { class: 'body' }, chartBox));
     };
     draw();
     state.redraw = draw;
 
     const ranked = [...now.categories].sort((a, b) => b[1] - a[1]);
     const shown = ranked.slice(0, 7), rest = ranked.slice(7), most = shown.length ? shown[0][1] : 1;
-    const categories = shown.map(([category, value]) => h('button', { type: 'button', class: 'cat', title: 'Show these transactions', onclick: () => drill({ category, type: 'expense' }) },
+    const categories = shown.map(([category, value]) => h('button', { type: 'button', class: 'cat', title: msg('Show these transactions'), onclick: () => drill({ category, type: 'expense' }) },
       h('span', { class: 'name' }, categoryName(category)),
       h('span', { class: 'num' }, money(value, code)),
       h('span', { class: 'line' },
@@ -442,7 +455,7 @@
         h('span', { class: 'num' }, Math.round((value / Math.max(now.expenses, 1)) * 100) + '%'),
         h('span', null, change(sofar.categories.get(category) || 0, before.categories.get(category) || 0, '').trim()))));
     if (rest.length) {
-      categories.push(h('div', { class: 'cat' }, h('span', { class: 'name muted' }, plural(rest.length, 'more category').replace('categorys', 'categories')),
+      categories.push(h('div', { class: 'cat' }, h('span', { class: 'name muted' }, plural(rest.length, 'more category')),
         h('span', { class: 'num' }, money(rest.reduce((sum, [, value]) => sum + value, 0), code))));
     }
 
@@ -463,29 +476,29 @@
     const others = d.accounts.filter((a) => a.currency !== code);
 
     return [
-      band('Cash position', 'As of ' + dayLong(d.today),
+      band(msg('Cash position'), msg('As of ') + dayLong(d.today),
         h('div', { class: 'cash strip' },
-          tile('Available after bills', money(free, code),
-            free < 0 ? 'Shortfall through ' + dm(d.month_end) : money(Math.floor(free / left), code) + ' per day · ' + plural(left, 'day') + ' left', free < 0),
-          tile('Account balance', money(balance, code), plural(own.length, 'account'), balance < 0),
-          tile('Bills through ' + dm(d.month_end), money(toPay, code), late ? plural(late, 'payment') + ' overdue' : next ? 'Next payment on ' + dm(next.date) : 'No payments due', false, late > 0)),
+          tile(msg('Available after bills'), money(free, code),
+            free < 0 ? msg('Shortfall through ') + dm(d.month_end) : money(Math.floor(free / left), code) + msg(' per day · ') + plural(left, 'day') + tr(' left', left === 1 ? ' restante' : ' restantes'), free < 0),
+          tile(msg('Account balance'), money(balance, code), plural(own.length, 'account'), balance < 0),
+          tile(msg('Bills through ') + dm(d.month_end), money(toPay, code), late ? plural(late, 'payment') + msg(' overdue') : next ? msg('Next payment on ') + dm(next.date) : msg('No payments due'), false, late > 0)),
         h('div', { class: 'grid cols-3' },
-          panel('Upcoming and overdue', '', dues.length ? h('ul', { class: 'rows' },
+          panel(msg('Upcoming and overdue'), '', dues.length ? h('ul', { class: 'rows' },
             dues.map(dueRow),
-            listed > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'To pay from the accounts'), amount(-listed, code)),
-            toReceive > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'To receive'), amount(toReceive, code, true))) : h('p', { class: 'empty' }, 'No payments due.')),
-          panel('Accounts', others.length ? plural(others.length, 'more account') + ' in other currencies' : '', accounts.length ? h('ul', { class: 'rows' },
+            listed > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, msg('To pay from the accounts')), amount(-listed, code)),
+            toReceive > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, msg('To receive')), amount(toReceive, code, true))) : h('p', { class: 'empty' }, msg('No payments due.'))),
+          panel(msg('Accounts'), others.length ? plural(others.length, 'more account') + msg(' in other currencies') : '', accounts.length ? h('ul', { class: 'rows' },
             accounts.map((a) => h('li', { class: a.owner ? 'other' : '' }, chip(a.code, colorOf(a.color)), h('span', { class: 'main' }, a.name, a.owner && ' (' + a.owner + ')'), amount(a.balance.minor, code))),
-            own.length > 1 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'Total ' + code), amount(balance, code))) : h('p', { class: 'empty' }, 'No accounts in ' + code + '.')),
-          panel('Needs attention', '', attention(code, counted)))),
-      band(p.label, 'Incomes and expenses. Transfers and payments of bills do not count.',
+            own.length > 1 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'Total ' + code), amount(balance, code))) : h('p', { class: 'empty' }, msg('No accounts in ') + code + '.')),
+          panel(msg('Needs attention'), '', attention(code, counted)))),
+      band(p.label, msg('Incomes and expenses. Transfers and payments of bills do not count.'),
         h('div', { class: 'panel strip' },
-          tile('Income', money(now.income, code), change(sofar.income, before.income, p.before.label)),
-          tile('Expenses', money(now.expenses, code), change(sofar.expenses, before.expenses, p.before.label)),
-          tile('Net', money(net, code, true), saved, net < 0)),
+          tile(msg('Income'), money(now.income, code), change(sofar.income, before.income, p.before.label)),
+          tile(msg('Expenses'), money(now.expenses, code), change(sofar.expenses, before.expenses, p.before.label)),
+          tile(msg('Net'), money(net, code, true), saved, net < 0)),
         h('div', { class: 'grid chart-row' },
           chartPanel,
-          panel('Top expenses', ranked.length ? plural(ranked.length, 'category').replace('categorys', 'categories') : '', categories.length ? categories : h('p', { class: 'empty' }, 'No expenses in these dates.')))),
+          panel(msg('Top expenses'), ranked.length ? plural(ranked.length, 'category') : '', categories.length ? categories : h('p', { class: 'empty' }, msg('No expenses in these dates.'))))),
     ];
   }
 
@@ -521,57 +534,70 @@
     const sums = flows(list);
 
     const active = [];
-    const drop = (label, clear) => active.push(h('span', { class: 'chip' }, label, h('button', { type: 'button', 'aria-label': 'Remove the filter ' + label, onclick: () => { clear(); render(); } }, '×')));
-    if (f.bill) drop('Bill ' + bill(f.bill.period) + ' of ' + f.bill.card, () => { f.bill = null; });
+    const drop = (label, clear) => active.push(h('span', { class: 'chip' }, label, h('button', { type: 'button', 'aria-label': msg('Remove the filter ') + label, onclick: () => { clear(); render(); } }, '×')));
+    if (f.bill) drop(msg('Bill ') + bill(f.bill.period) + msg(' of ') + f.bill.card, () => { f.bill = null; });
     for (const place of f.places) drop(place, () => f.places.delete(place));
     for (const category of f.categories) drop(categoryName(category), () => f.categories.delete(category));
     for (const tag of f.tags) drop(tag, () => f.tags.delete(tag));
-    if (f.type) drop(TYPES.find(([value]) => value === f.type)[1], () => { f.type = ''; });
+    if (f.type) drop(types().find(([value]) => value === f.type)[1], () => { f.type = ''; });
     if (f.search) drop('"' + f.search + '"', () => { f.search = ''; });
-    if (active.length) active.push(h('button', { type: 'button', class: 'link', onclick: () => { state.tx = newFilter(); render(); } }, 'Clear the filters'));
-
-    const head = (label, sort, kind) => h('th', { class: kind || '', 'aria-sort': f.sort === sort ? (f.dir > 0 ? 'ascending' : 'descending') : null },
-      h('button', { type: 'button', onclick: () => { f.dir = f.sort === sort ? -f.dir : sort === 'date' || sort === 'amount' ? -1 : 1; f.sort = sort; results(target); } },
-        label, f.sort === sort ? (f.dir > 0 ? ' ↑' : ' ↓') : ''));
+    if (active.length) active.push(h('button', { type: 'button', class: 'link', onclick: () => { state.tx = newFilter(); render(); } }, msg('Clear the filters')));
 
     const row = (t) => {
       const place = map.get(placeOf(t)) || { code: placeOf(t) };
       const marks = [
-        t.installments > 0 && 'part ' + t.installment + ' of ' + t.installments,
-        t.schedule && 'schedule ' + t.schedule,
-        t.bill && 'bill ' + bill(t.bill),
-        t.virtual && 'virtual card',
-        t.off_limit && 'outside the limit',
-        t.goal && 'goal ' + t.goal,
-        t.timing === 'late' && plural(t.days_late, 'day') + ' late',
-        t.status === 'pending' && 'pending',
+        t.installments > 0 && msg('part ') + t.installment + msg(' of ') + t.installments,
+        t.schedule && msg('schedule ') + t.schedule,
+        t.bill && msg('bill ') + bill(t.bill),
+        t.virtual && msg('virtual card'),
+        t.off_limit && msg('outside the limit'),
+        t.goal && msg('goal ') + t.goal,
+        t.timing === 'late' && plural(t.days_late, 'day') + msg(' late'),
+        t.status === 'pending' && msg('pending'),
         place.owner,
       ].filter(Boolean);
-      return h('tr', { class: t.status === 'pending' ? 'pending' : '' },
-        h('td', { class: 'date' }, dmy(t.date)),
-        h('td', null, h('div', { class: 'title' }, t.title),
-          (t.description || marks.length || t.tags.length) ? h('div', { class: 'sub' }, t.description && h('span', null, t.description), marks.map((mark) => h('span', null, mark)), t.tags.map((tag) => h('span', { class: 'tag' }, tag))) : null),
-        h('td', { class: 'hide-s' }, t.type === 'transfer' ? 'Transfer' : t.type === 'payment' ? 'Payment of a bill' : categoryName(t.category)),
-        h('td', null, chip(place.code, colorOf(place.color)),
-          t.other_account && h('span', { class: 'faint' }, t.amount.minor < 0 ? ' → ' : ' ← ', t.other_account),
-          t.type === 'payment' && t.credit_card && h('span', { class: 'faint' }, ' → ', t.credit_card)),
-        h('td', { class: 'amount r' + (t.type === 'income' ? ' pos' : t.type === 'expense' ? '' : ' muted') }, money(t.amount.minor, code, t.type === 'income')));
+      const category = t.type === 'transfer' ? msg('Transfer') : t.type === 'payment' ? msg('Payment of a bill') : categoryName(t.category);
+      const destination = t.other_account || (t.type === 'payment' && t.credit_card);
+      return h('li', { class: 'entry' },
+        h('div', { class: 'entry-head' },
+          h('h4', null, t.title),
+          h('strong', { class: 'num' + (t.type === 'income' ? ' pos' : '') }, money(t.amount.minor, code, t.type === 'income'))),
+        t.description && h('p', { class: 'description' }, t.description),
+        h('div', { class: 'entry-meta' },
+          f.sort !== 'date' && h('time', { datetime: t.date }, dmy(t.date)),
+          category && h('span', { class: 'category' }, category),
+          chip(place.code, colorOf(place.color)),
+          destination && h('span', null, t.other_account && t.amount.minor >= 0 ? '← ' : '→ ', destination),
+          marks.length > 0 && h('span', null, marks.join(' · '))),
+        t.tags.length > 0 && h('div', { class: 'entry-tags', 'aria-label': msg('Tags') },
+          t.tags.map((tag) => h('span', { class: 'tag' }, tag.startsWith('#') ? tag : '#' + tag))));
     };
+
+    const timeline = h('div', { class: 'timeline' });
+    let entries, lastDate;
+    for (const transaction of list.slice(0, f.shown)) {
+      if (!entries || (f.sort === 'date' && transaction.date !== lastDate)) {
+        entries = h('ul');
+        if (f.sort === 'date') {
+          timeline.append(h('h3', null, h('time', { datetime: transaction.date }, dayLong(transaction.date))));
+        }
+        timeline.append(entries);
+        lastDate = transaction.date;
+      }
+      entries.append(row(transaction));
+    }
 
     replace(target,
       active.length > 0 && h('div', { class: 'active' }, active),
       h('section', { class: 'panel' },
         h('div', { class: 'summary' },
           h('span', { class: 'count' }, plural(list.length, 'transaction'), f.bill ? '' : ' · ' + p.label),
-          h('span', { class: 'muted' }, 'Income ', h('span', { class: 'num' }, money(sums.income, code))),
-          h('span', { class: 'muted' }, 'Expenses ', h('span', { class: 'num' }, money(sums.expenses, code))),
-          h('span', { class: 'muted' }, 'Net ', h('span', { class: 'num' }, money(sums.income - sums.expenses, code, true)))),
-        list.length === 0 ? h('div', { class: 'body' }, h('p', { class: 'empty' }, 'No transactions with these filters. Change the dates or remove a filter.')) : h('div', { class: 'scroll' },
-          h('table', { class: 'transactions-table' },
-            h('thead', null, h('tr', null, head('Date', 'date'), head('Title', 'title'), head('Category', 'category', 'hide-s'), head('Account', 'place'), head('Amount', 'amount', 'r'))),
-            h('tbody', null, list.slice(0, f.shown).map(row)))),
+          h('span', { class: 'muted' }, msg('Income '), h('span', { class: 'num' }, money(sums.income, code))),
+          h('span', { class: 'muted' }, msg('Expenses '), h('span', { class: 'num' }, money(sums.expenses, code))),
+          h('span', { class: 'muted' }, msg('Net '), h('span', { class: 'num' }, money(sums.income - sums.expenses, code, true)))),
+        list.length === 0 ? h('div', { class: 'body' }, h('p', { class: 'empty' }, msg('No transactions with these filters. Change the dates or remove a filter.'))) : timeline,
         list.length > f.shown && h('div', { class: 'more' },
-          h('button', { type: 'button', class: 'btn', onclick: () => { f.shown += PAGE; results(target); } }, 'Show ' + Math.min(PAGE, list.length - f.shown) + ' more of ' + list.length))));
+          h('button', { type: 'button', class: 'btn', onclick: () => { f.shown += PAGE; results(target); } }, msg('Show ') + Math.min(PAGE, list.length - f.shown) + msg(' more of ') + list.length))));
   }
 
   function transactions() {
@@ -582,14 +608,33 @@
       .map((x) => ({ value: x.code, label: x.code + ' · ' + x.name + (x.owner ? ' (' + x.owner + ')' : ''), color: colorOf(x.color) }));
     const categoryOptions = d.categories.map((c) => ({ value: c.code, label: c.name }));
     const tags = [...new Set(d.transactions.flatMap((t) => t.tags))].sort().map((tag) => ({ value: tag, label: tag }));
-    results(target);
+    const direction = h('button', { id: 'tx-direction', type: 'button', class: 'btn', onclick: () => {
+      f.dir *= -1;
+      updateOrder();
+    } });
+    function updateOrder() {
+      const descending = f.dir < 0;
+      direction.textContent = descending ? '↓' : '↑';
+      direction.title = descending ? msg('Descending order') : msg('Ascending order');
+      direction.setAttribute('aria-label', direction.title);
+      results(target);
+    }
+    const sort = h('select', { id: 'tx-sort', class: 'btn', onchange: (event) => {
+      f.sort = event.target.value;
+      f.dir = f.sort === 'date' || f.sort === 'amount' ? -1 : 1;
+      updateOrder();
+    } }, Object.entries({ date: 'Date', title: 'Title', category: 'Category', place: 'Account', amount: 'Amount' })
+      .map(([key, name]) => h('option', { value: key }, msg(name))));
+    sort.value = f.sort;
+    updateOrder();
     return [
       h('div', { class: 'filters' },
-        h('input', { type: 'search', id: 'search', placeholder: 'Search a title, a note or a tag', 'aria-label': 'Search', value: f.search, oninput: (e) => { f.search = e.target.value.trim(); again(); } }),
-        segments(TYPES, f.type, (type) => { f.type = type; render(); }),
-        pick('pick-places', 'Accounts and cards', placeOptions, f.places, again),
-        pick('pick-categories', 'Categories', categoryOptions, f.categories, again),
-        pick('pick-tags', 'Tags', tags, f.tags, again)),
+        h('input', { type: 'search', id: 'search', placeholder: msg('Search a title, a note or a tag'), 'aria-label': msg('Search'), value: f.search, oninput: (e) => { f.search = e.target.value.trim(); again(); } }),
+        segments(types(), f.type, (type) => { f.type = type; render(); }),
+        pick('pick-places', msg('Accounts and cards'), placeOptions, f.places, again),
+        pick('pick-categories', msg('Categories'), categoryOptions, f.categories, again),
+        pick('pick-tags', msg('Tags'), tags, f.tags, again),
+        h('div', { class: 'order-controls' }, h('label', { for: 'tx-sort' }, msg('Sort by')), sort, direction)),
       target,
     ];
   }
@@ -601,8 +646,17 @@
   function cards() {
     const d = state.data, code = state.currency;
     const list = d.credit_cards.filter((c) => c.currency === code);
-    if (!list.length) return h('p', { class: 'empty' }, 'No credit cards in ' + code + '. Add one with: finux cc add');
-    return list.map((c) => {
+    if (!list.length) return h('p', { class: 'empty' }, msg('No credit cards in ') + code + msg('. Add one with: finux cc add'));
+    if (!list.some((c) => c.code === state.cardFilter)) state.cardFilter = '';
+    const selector = h('select', { id: 'card-filter', class: 'btn', onchange: (event) => {
+      state.cardFilter = event.target.value;
+      render();
+      $('card-filter').focus();
+    } }, h('option', { value: '' }, msg('All cards')), list.map((c) =>
+      h('option', { value: c.code }, c.name + (c.owner ? ' (' + c.owner + ')' : '') + ' · ' + c.code)));
+    selector.value = state.cardFilter;
+    const visible = state.cardFilter ? list.filter((c) => c.code === state.cardFilter) : list;
+    return [h('label', { class: 'card-filter' }, msg('Card'), selector), visible.map((c) => {
       const percent = c.limit.minor > 0 ? Math.round((c.used.minor / c.limit.minor) * 100) : 0;
       const level = percent >= 90 ? 'crit' : percent >= 70 ? 'warn' : '';
       // The bills with a value, the newest first. A bill after the
@@ -613,33 +667,57 @@
         h('div', { class: 'card-head' },
           h('span', { class: 'dot', style: { background: colorOf(c.color) || null, width: '12px', height: '12px' } }),
           h('h3', null, c.name, c.owner && ' (' + c.owner + ')'), chip(c.code),
-          level && pill(percent >= 90 ? 'Near the limit' : 'High use', level),
-          h('span', { class: 'facts' }, 'closes on day ' + c.closing_day + ' · due on day ' + c.due_day)),
+          level && pill(percent >= 90 ? msg('Near the limit') : msg('High use'), level),
+          h('span', { class: 'facts' }, msg('closes on day ') + c.closing_day + msg(' · due on day ') + c.due_day)),
         h('div', { class: 'limit' },
           meter(percent, level),
           h('div', { class: 'line' },
-            h('span', null, 'In use ', h('b', null, c.used.formatted), ' (' + percent + '%)'),
-            h('span', null, 'Available ', h('b', null, c.available.formatted)),
-            h('span', null, 'Limit ', h('b', null, c.limit.formatted)),
-            c.off_limit.minor !== 0 && h('span', null, 'Outside the limit, in the bills to come ', h('b', null, c.off_limit.formatted)))),
-        shown.length === 0 ? h('div', { class: 'body' }, h('p', { class: 'empty' }, 'No bills yet.')) : h('div', { class: 'scroll' }, h('table', null,
-          h('thead', null, h('tr', null, h('th', null, 'Bill'), h('th', null, 'Status'), h('th', { class: 'hide-s' }, 'Closes'), h('th', null, 'Due'), h('th', { class: 'r' }, 'Total'), h('th', { class: 'r hide-s' }, 'Paid'), h('th', null, ''))),
+            h('span', null, msg('In use '), h('b', null, c.used.formatted), ' (' + percent + '%)'),
+            h('span', null, msg('Available '), h('b', null, c.available.formatted)),
+            h('span', null, msg('Limit '), h('b', null, c.limit.formatted)),
+            c.off_limit.minor !== 0 && h('span', null, msg('Outside the limit, in the bills to come '), h('b', null, c.off_limit.formatted)))),
+        shown.length === 0 ? h('div', { class: 'body' }, h('p', { class: 'empty' }, msg('No bills yet.'))) : h('div', { class: 'scroll' }, h('table', null,
+          h('thead', null, h('tr', null, h('th', null, msg('Bill')), h('th', null, msg('Status')), h('th', { class: 'hide-s' }, msg('Closes')), h('th', null, msg('Due')), h('th', { class: 'r' }, 'Total'), h('th', { class: 'r hide-s' }, msg('Paid')), h('th', null, ''))),
           h('tbody', null, shown.map((b) => h('tr', null,
-            h('td', { class: 'date' }, bill(b.period), b.period === c.current_bill && h('span', { class: 'faint' }, ' current')),
-            h('td', null, pill(b.period > c.current_bill ? 'To come' : b.status[0].toUpperCase() + b.status.slice(1), b.period > c.current_bill ? '' : BILL_LEVELS[b.status])),
+            h('td', { class: 'date' }, bill(b.period), b.period === c.current_bill && h('span', { class: 'faint' }, msg(' current'))),
+            h('td', null, pill(b.period > c.current_bill ? msg('To come') : label(b.status), b.period > c.current_bill ? '' : BILL_LEVELS[b.status])),
             h('td', { class: 'date hide-s' }, dmy(b.closes_on)),
             h('td', { class: 'date' }, dmy(b.due_on)),
             h('td', { class: 'amount r' }, b.total.formatted),
-            h('td', { class: 'amount r hide-s' }, b.paid ? b.paid.formatted + (b.remaining && b.remaining.minor > 0 ? ' · ' + b.remaining.formatted + ' left' : '') : ''),
-            h('td', { class: 'r' }, h('button', { type: 'button', class: 'link', onclick: () => drill({ bill: { card: c.code, period: b.period } }) }, 'Transactions'))))))),
-        shown.length < bills.length && h('div', { class: 'more' }, h('button', { type: 'button', class: 'btn', onclick: () => { state.allBills[c.code] = true; render(); } }, 'Show all ' + bills.length + ' bills')));
-    });
+            h('td', { class: 'amount r hide-s' }, b.paid ? b.paid.formatted + (b.remaining && b.remaining.minor > 0 ? ' · ' + b.remaining.formatted + msg(' left') : '') : ''),
+            h('td', { class: 'r' }, h('button', { type: 'button', class: 'link', onclick: () => drill({ bill: { card: c.code, period: b.period } }) }, msg('Transactions')))))))),
+        shown.length < bills.length && h('div', { class: 'more' }, h('button', { type: 'button', class: 'btn', onclick: () => { state.allBills[c.code] = true; render(); } }, msg('Show all ') + bills.length + msg(' bills'))));
+    })];
   }
 
   // --- Plans -----------------------------------------------------------
 
   const LEVELS = { over: 'crit', near: 'warn', ok: 'good', overdue: 'crit', reached: 'good', due: 'warn' };
-  const label = (text) => text ? text[0].toUpperCase() + text.slice(1) : '';
+  const labels = {
+    overview: 'Visão geral', transactions: 'Transações', cards: 'Cartões', plans: 'Planos',
+    open: 'Aberta', closed: 'Fechada', late: 'Em atraso', paid: 'Paga',
+    near: 'Perto do limite', over: 'Acima do limite', ok: 'Dentro do limite',
+    upcoming: 'Previsto', ended: 'Encerrado', active: 'Em andamento', reached: 'Atingida',
+    overdue: 'Em atraso', save: 'Poupar', payoff: 'Quitar dívida', purchase: 'Comprar',
+  };
+  function label(text) {
+    const english = text ? text[0].toUpperCase() + text.slice(1) : '';
+    return tr(english, labels[text] || english);
+  }
+
+  function unitName(unit, multiple = false) {
+    const names = { day: 'dia', week: 'semana', month: 'mês', year: 'ano' };
+    const name = names[unit];
+    return tr(unit, multiple ? (unit === 'month' ? 'meses' : name + 's') : name);
+  }
+
+  function recurrence(text) {
+    if (text === 'one time') return tr(text, 'uma vez');
+    const match = /^every (?:(\d+) )?(day|week|month|year)s?$/.exec(text);
+    if (!match) return text;
+    const [, count, unit] = match;
+    return tr(text, 'a cada ' + (count ? count + ' ' : '') + unitName(unit, Boolean(count)));
+  }
 
   function plans() {
     const d = state.data, code = state.currency, map = places();
@@ -650,51 +728,51 @@
     const notes = d.notes.slice().sort((a, b) => ((a.remind_on || '9') < (b.remind_on || '9') ? -1 : 1));
 
     const budget = (b) => {
-      const u = b.current, names = b.categories.length ? b.categories.map(categoryName).join(', ') : 'all categories';
+      const u = b.current, names = b.categories.length ? b.categories.map(categoryName).join(', ') : msg('all categories');
       return h('div', { class: 'item' },
         h('div', { class: 'head' }, h('span', { class: 'title' }, b.title), chip(b.code), pill(label(b.status), LEVELS[b.status])),
         u && meter(u.percent, LEVELS[u.level] === 'good' ? '' : LEVELS[u.level]),
         h('div', { class: 'facts' },
-          u && h('span', null, h('span', { class: 'num' }, u.spent.formatted), ' of ', h('span', { class: 'num' }, u.available.formatted), ' (' + u.percent + '%)'),
-          u && h('span', null, u.over.minor > 0 ? u.over.formatted + ' over' : u.remaining.formatted + ' left'),
-          u && h('span', null, dm(u.from) + ' to ' + dm(u.to)),
-          h('span', null, b.period + (b.rollover ? ' · with rollover' : '')),
+          u && h('span', null, h('span', { class: 'num' }, u.spent.formatted), msg(' of '), h('span', { class: 'num' }, u.available.formatted), ' (' + u.percent + '%)'),
+          u && h('span', null, u.over.minor > 0 ? u.over.formatted + msg(' over') : u.remaining.formatted + msg(' left')),
+          u && h('span', null, dm(u.from) + msg(' to ') + dm(u.to)),
+          h('span', null, recurrence(b.period) + (b.rollover ? msg(' · with rollover') : '')),
           h('span', null, names)));
     };
     const goal = (g) => h('div', { class: 'item' },
       h('div', { class: 'head' }, h('span', { class: 'title' }, g.title), chip(g.code), pill(label(g.status), LEVELS[g.status])),
       meter(g.percent, g.status === 'reached' ? 'good' : ''),
       h('div', { class: 'facts' },
-        h('span', null, h('span', { class: 'num' }, g.progress.formatted), ' of ', h('span', { class: 'num' }, g.target.formatted), ' (' + g.percent + '%)'),
-        g.remaining.minor > 0 && h('span', null, g.remaining.formatted + ' to go'),
-        g.due_date && h('span', null, 'until ' + dmy(g.due_date)),
+        h('span', null, h('span', { class: 'num' }, g.progress.formatted), msg(' of '), h('span', { class: 'num' }, g.target.formatted), ' (' + g.percent + '%)'),
+        g.remaining.minor > 0 && h('span', null, g.remaining.formatted + msg(' to go')),
+        g.due_date && h('span', null, msg('until ') + dmy(g.due_date)),
         h('span', null, label(g.type) + ' · ' + plural(g.transactions, 'transaction'))),
       g.description && h('div', { class: 'text' }, g.description));
     const schedule = (x) => {
       const place = map.get(x.account || x.credit_card) || {}, late = x.due.length > 0;
       const value = x.type === 'income' ? Math.abs(x.value.minor) : -Math.abs(x.value.minor);
       return h('tr', null,
-        h('td', { class: 'date' }, dmy(x.due[0] || x.next), late && h('div', { class: 'sub' }, pill(x.due.length > 1 ? x.due.length + ' wait' : 'Waits', x.due[0] < d.today ? 'crit' : 'warn'))),
-        h('td', null, h('div', { class: 'title' }, x.title), h('div', { class: 'sub' }, h('span', null, x.repeats), x.automatic && h('span', null, 'automatic'), x.times_left != null && h('span', null, plural(x.times_left, 'time') + ' left'), place.owner && h('span', null, place.owner))),
+        h('td', { class: 'date' }, dmy(x.due[0] || x.next), late && h('div', { class: 'sub' }, pill(x.due.length > 1 ? x.due.length + msg(' wait') : msg('Waits'), x.due[0] < d.today ? 'crit' : 'warn'))),
+        h('td', null, h('div', { class: 'title' }, x.title), h('div', { class: 'sub' }, h('span', null, recurrence(x.repeats)), x.automatic && h('span', null, msg('automatic')), x.times_left != null && h('span', null, plural(x.times_left, 'time') + tr(' left', x.times_left === 1 ? ' restante' : ' restantes')), place.owner && h('span', null, place.owner))),
         h('td', { class: 'hide-s' }, categoryName(x.category)),
-        h('td', null, x.account || x.credit_card ? chip(x.account || x.credit_card, colorOf(place.color)) : h('span', { class: 'faint' }, 'not decided')),
+        h('td', null, x.account || x.credit_card ? chip(x.account || x.credit_card, colorOf(place.color)) : h('span', { class: 'faint' }, msg('not decided'))),
         h('td', { class: 'amount r' + (value > 0 ? ' pos' : '') }, money(value, code, true)));
     };
     const note = (n) => h('div', { class: 'item' },
-      h('div', { class: 'head' }, h('span', { class: 'title' }, n.title), n.status === 'due' && pill('Due', 'warn'), n.remind_on && h('span', { class: 'muted num' }, dmy(n.remind_on))),
+      h('div', { class: 'head' }, h('span', { class: 'title' }, n.title), n.status === 'due' && pill(msg('Reminder due'), 'warn'), n.remind_on && h('span', { class: 'muted num' }, dmy(n.remind_on))),
       n.text && h('div', { class: 'text' }, n.text),
       (n.tags.length || n.goal || n.budget || n.account || n.credit_card) ? h('div', { class: 'facts' },
         [n.goal, n.budget, n.account, n.credit_card].filter(Boolean).map((linked) => chip(linked)), n.tags.map((tag) => h('span', { class: 'tag' }, tag))) : null);
 
     return [
       h('div', { class: 'grid cols-2' },
-        panel('Budgets', budgets.length ? plural(budgets.length, 'budget') + ' in ' + code : '', budgets.length ? budgets.map(budget) : h('p', { class: 'empty' }, 'No budgets in ' + code + '. Add one with: finux bg add')),
-        panel('Goals', goals.length ? plural(goals.length, 'goal') + ' in ' + code : '', goals.length ? goals.map(goal) : h('p', { class: 'empty' }, 'No goals in ' + code + '. Add one with: finux gl add'))),
-      h('section', { class: 'panel' }, h('h3', null, 'Scheduled transactions', h('small', null, 'bills to pay and incomes to receive')),
+        panel(msg('Budgets'), budgets.length ? plural(budgets.length, 'budget') + msg(' in ') + code : '', budgets.length ? budgets.map(budget) : h('p', { class: 'empty' }, msg('No budgets in ') + code + msg('. Add one with: finux bg add'))),
+        panel(msg('Goals'), goals.length ? plural(goals.length, 'goal') + msg(' in ') + code : '', goals.length ? goals.map(goal) : h('p', { class: 'empty' }, msg('No goals in ') + code + msg('. Add one with: finux gl add')))),
+      h('section', { class: 'panel' }, h('h3', null, msg('Scheduled transactions'), h('small', null, msg('bills to pay and incomes to receive'))),
         schedules.length ? h('div', { class: 'scroll' }, h('table', null,
-          h('thead', null, h('tr', null, h('th', null, 'Next date'), h('th', null, 'Title'), h('th', { class: 'hide-s' }, 'Category'), h('th', null, 'Account'), h('th', { class: 'r' }, 'Value'))),
-          h('tbody', null, schedules.map(schedule)))) : h('div', { class: 'body' }, h('p', { class: 'empty' }, 'No schedules in ' + code + '. Add one with: finux sc add'))),
-      panel('Notes', notes.length ? plural(notes.length, 'open note') : '', notes.length ? notes.map(note) : h('p', { class: 'empty' }, 'No open notes. Add one with: finux nt add')),
+          h('thead', null, h('tr', null, h('th', null, msg('Next date')), h('th', null, msg('Title')), h('th', { class: 'hide-s' }, msg('Category')), h('th', null, msg('Account')), h('th', { class: 'r' }, msg('Value')))),
+          h('tbody', null, schedules.map(schedule)))) : h('div', { class: 'body' }, h('p', { class: 'empty' }, msg('No schedules in ') + code + msg('. Add one with: finux sc add')))),
+      panel(msg('Notes'), notes.length ? plural(notes.length, 'open note') : '', notes.length ? notes.map(note) : h('p', { class: 'empty' }, msg('No open notes. Add one with: finux nt add'))),
     ];
   }
 
@@ -708,16 +786,16 @@
     $('page-title').textContent = label(state.view);
     state.redraw = null;
     const view = $('view');
-    const failed = state.error && h('div', { class: 'error', role: 'alert' }, h('span', null, state.error), h('button', { type: 'button', class: 'btn', onclick: load }, 'Try again'));
+    const failed = state.error && h('div', { class: 'error', role: 'alert' }, h('span', null, msg('Finux gave no data: ') + state.error + msg('. Make sure that the daemon runs: finux daemon status.')), h('button', { type: 'button', class: 'btn', onclick: load }, msg('Try again')));
     if (!state.data) {
-      replace(view, failed || h('p', { class: 'empty' }, 'Reading your data…'));
+      replace(view, failed || h('p', { class: 'empty' }, msg('Reading your data…')));
       return;
     }
     renderBar();
     replace(view, failed, { overview, transactions, cards, plans }[state.view]());
     if (state.redraw) state.redraw();
-    $('updated').textContent = 'Read at ' + new Date(state.loadedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    replace($('foot'), 'Finux ' + state.data.version + ' · This page only reads your data. To change it, use the finux command.');
+    $('updated').textContent = msg('Read at ') + new Date(state.loadedAt).toLocaleTimeString(state.language, { hour: '2-digit', minute: '2-digit' });
+    replace($('foot'), 'Finux ' + state.data.version + msg(' · This page only reads your data. To change it, use the finux command.'));
   }
 
   function route() {
@@ -729,8 +807,29 @@
     window.scrollTo(0, 0);
   }
 
+  function applyLanguage() {
+    document.documentElement.lang = state.language;
+    $('language').value = state.language;
+    $('language').setAttribute('aria-label', msg('Language'));
+    document.querySelector('.brand').setAttribute('aria-label', msg('Finux, overview'));
+    $('tabs').setAttribute('aria-label', msg('Sections'));
+    for (const link of $('tabs').children) link.textContent = label(link.hash.slice(1));
+    $('reload').textContent = msg('Reload');
+    $('reload').title = msg('Read the data again');
+    $('theme').title = msg('Change the theme');
+    document.querySelector('.view-filters > summary').textContent = msg('View filters');
+    hideTip();
+    setTheme();
+    render();
+  }
+
   recall();
-  setTheme();
+  applyLanguage();
+  $('language').addEventListener('change', (event) => {
+    state.language = event.target.value;
+    remember();
+    applyLanguage();
+  });
   route();
   window.addEventListener('hashchange', route);
   $('reload').addEventListener('click', load);
