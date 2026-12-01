@@ -107,7 +107,8 @@ const noSchedules = "No scheduled transactions yet. Run 'finux sc add'.\n"
 
 // ScheduleTable renders schedules as a table. Plain output has no colors
 // and no borders, for pipes and files.
-func ScheduleTable(views []ScheduleView, today string, plain bool) string {
+func ScheduleTable(views []ScheduleView, today string, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if len(views) == 0 {
 		return noSchedules
 	}
@@ -129,6 +130,10 @@ func ScheduleTable(views []ScheduleView, today string, plain bool) string {
 		count = "1 schedule"
 	}
 	if plain {
+		if layout != nil {
+			layout("Scheduled transactions", headers, rows)
+			return ""
+		}
 		return plainTable(headers, rows, valueColumn) + count + "\n"
 	}
 	rendered := table.New().
@@ -225,7 +230,8 @@ const noScheduleTransactions = "No transactions yet."
 
 // ScheduleDetailsView renders a schedule, the occurrences that wait and
 // the transactions it created.
-func ScheduleDetailsView(details ScheduleDetails, plain bool) string {
+func ScheduleDetailsView(details ScheduleDetails, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if !plain {
 		return styledScheduleDetails(details)
 	}
@@ -271,7 +277,7 @@ func ScheduleDetailsView(details ScheduleDetails, plain bool) string {
 	}
 	lines = append(lines, "")
 	for _, field := range fields {
-		lines = append(lines, fmt.Sprintf("%-12s%s", field[0], field[1]))
+		lines = append(lines, layout.field(12, field))
 	}
 	out := strings.Join(lines, "\n") + "\n\n"
 	if len(details.Transactions) == 0 {
@@ -284,7 +290,7 @@ func ScheduleDetailsView(details ScheduleDetails, plain bool) string {
 			created.Account.Code, money.Format(created.Amount, created.Account.Currency),
 		}
 	}
-	return out + plainTable([]string{"ID", "DATE", "TITLE", "ACCOUNT", "VALUE"}, rows, 4)
+	return out + layout.table("Transactions", []string{"ID", "DATE", "TITLE", "ACCOUNT", "VALUE"}, rows, 4)
 }
 
 func styledScheduleDetails(details ScheduleDetails) string {

@@ -81,6 +81,10 @@ func runResume(args []string, io streams) int {
 	if err != nil {
 		return exitStatus(io, "resume", err)
 	}
+	if io.report != nil {
+		*io.report = resumeReport(resume)
+		return 0
+	}
 	return write(io, ui.ResumeView(resume, io.plain))
 }
 

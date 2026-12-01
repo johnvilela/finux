@@ -66,7 +66,8 @@ func BudgetEntries(budgets []budget.Budget, today string) []Entry {
 
 // BudgetTable renders budgets as a table. Plain output has no colors and
 // no borders, for pipes and files.
-func BudgetTable(budgets []budget.Budget, today string, plain bool) string {
+func BudgetTable(budgets []budget.Budget, today string, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if len(budgets) == 0 {
 		return "No budgets yet. Run 'finux bg add'.\n"
 	}
@@ -92,6 +93,10 @@ func BudgetTable(budgets []budget.Budget, today string, plain bool) string {
 		count = "1 budget"
 	}
 	if plain {
+		if layout != nil {
+			layout("Budgets", headers, rows)
+			return ""
+		}
 		return plainTable(headers, rows, lastColumn) + count + "\n"
 	}
 	rendered := table.New().
@@ -191,7 +196,8 @@ func yesNo(value bool) string {
 
 // BudgetDetailsView renders a budget with one period, the transactions
 // that count in it and the periods before it.
-func BudgetDetailsView(details BudgetDetails, plain bool) string {
+func BudgetDetailsView(details BudgetDetails, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if !plain {
 		return styledBudgetDetails(details)
 	}
@@ -223,7 +229,7 @@ func BudgetDetailsView(details BudgetDetails, plain bool) string {
 		lines = append(lines, current.Description)
 	}
 	lines = append(lines, "")
-	row := func(field [2]string) string { return fmt.Sprintf("%-12s%s", field[0], field[1]) }
+	row := func(field [2]string) string { return layout.field(12, field) }
 	for _, field := range fields {
 		lines = append(lines, row(field))
 	}
@@ -259,7 +265,7 @@ func BudgetDetailsView(details BudgetDetails, plain bool) string {
 				view.Category.Code, view.Account.Code, format(-view.Amount),
 			}
 		}
-		out += plainTable([]string{"ID", "DATE", "TITLE", "TYPE", "CATEGORY", "ACCOUNT", "AMOUNT"}, rows, 6)
+		out += layout.table("Transactions", []string{"ID", "DATE", "TITLE", "TYPE", "CATEGORY", "ACCOUNT", "AMOUNT"}, rows, 6)
 	}
 	if len(details.History) == 0 {
 		return out
@@ -268,7 +274,10 @@ func BudgetDetailsView(details BudgetDetails, plain bool) string {
 	for i, past := range details.History {
 		rows[i] = []string{span(past.Period), past.Level(), format(past.Spent), strconv.Itoa(past.Percent()) + "%", format(past.Available())}
 	}
-	return out + "\nHistory\n" + plainTable([]string{"PERIOD", "STATUS", "SPENT", "%", "AVAILABLE"}, rows, 4)
+	if layout == nil {
+		out += "\nHistory\n"
+	}
+	return out + layout.table("History", []string{"PERIOD", "STATUS", "SPENT", "%", "AVAILABLE"}, rows, 4)
 }
 
 // usageBar draws the spent part of the amount of a period.

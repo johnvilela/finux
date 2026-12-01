@@ -179,12 +179,14 @@ func (b *bot) receive(ctx context.Context, message *telegram.Message, file teleg
 	b.send(ctx, chat, "File kept. Send /ai with what to do with it.")
 }
 
-// plain sends a text as it is, in parts when it is long.
+// plain sends short answers directly and lets the reader page through longer ones.
 func (b *bot) plain(ctx context.Context, chat int64, text string) {
-	for _, part := range chunks(text, botChunk) {
-		if err := b.client.SendText(ctx, chat, part); err != nil && !errors.Is(err, context.Canceled) {
-			b.log("Telegram: send a message to %d: %v", chat, err)
-		}
+	if len([]rune(text)) > phonePage {
+		b.reply(ctx, chat, text)
+		return
+	}
+	if err := b.client.SendText(ctx, chat, text); err != nil && !errors.Is(err, context.Canceled) {
+		b.log("Telegram: send a message to %d: %v", chat, err)
 	}
 }
 

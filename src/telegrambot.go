@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,9 +20,8 @@ import (
 )
 
 const (
-	// botChunk is the size limit of one message of the bot in characters,
-	// before the HTML marks. It leaves room below the limit of Telegram.
-	botChunk = 3500
+	// phonePage limits how much prose arrives at once on a phone.
+	phonePage = 900
 	// botMemory is how long the bot keeps a question without an answer.
 	botMemory = 10 * time.Minute
 	// botRetry is the wait after a failed request for updates.
@@ -84,7 +84,7 @@ Send a file with /ai in its caption, for example a bill: <code>/ai import this b
 const botCommandsHelp = `<b>Finux</b>
 
 /rs  Resume of the month
-/tx  Transactions
+/tx  Transactions, five per page
 /ac  Accounts
 /cc  Credit cards and bills
 /sc  Scheduled transactions
@@ -109,6 +109,7 @@ type question struct {
 	args []string
 	text string
 	// choices has the items of a question that asks which item.
+	prompt  string
 	choices []choice
 	expires time.Time
 }
@@ -118,9 +119,11 @@ type bot struct {
 	client *telegram.Client
 	// lock is held while the bot uses the database: the jobs of the
 	// daemon use the same database.
-	lock      *sync.Mutex
-	log       func(format string, values ...any)
-	questions map[string]question
+	lock        *sync.Mutex
+	log         func(format string, values ...any)
+	reportsLock sync.Mutex
+	reports     map[int64]chatPages
+	questions   map[string]question
 	// wizards has the guide in progress of each chat.
 	wizards map[int64]*wizard
 	serial  int
@@ -136,7 +139,7 @@ type bot struct {
 func newBot(token string, lock *sync.Mutex, log func(string, ...any)) *bot {
 	return &bot{
 		client: telegram.NewClient(token), lock: lock, log: log,
-		questions: map[string]question{}, wizards: map[int64]*wizard{},
+		reports: map[int64]chatPages{}, questions: map[string]question{}, wizards: map[int64]*wizard{},
 		kept: map[int64][]string{}, runs: map[int64]*aiRun{},
 	}
 }
@@ -250,28 +253,55 @@ func (b *bot) send(ctx context.Context, chat int64, text string, keyboard ...[]t
 	}
 }
 
-// reply sends the output of a command, as text with a fixed width so
-// the columns of a table stay in line.
+// textPages escapes user and command text after splitting it into phone-sized pages.
+func textPages(output string) reportPages {
+	parts := chunks(output, phonePage)
+	for i, part := range parts {
+		parts[i] = html.EscapeString(part)
+	}
+	// The card of one item starts with its name, then its fields.
+	if start := output[:min(len(output), phonePage)]; strings.Contains(start, "\n\nID: ") {
+		name, rest, _ := strings.Cut(parts[0], "\n")
+		parts[0] = "<b>" + name + "</b>\n" + rest
+	}
+	return parts
+}
+
+var (
+	colorCodes   = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	terminalHint = regexp.MustCompile(`(Run )?'finux ([^']+)'`)
+)
+
+// chatText changes the words for a terminal into the words for a chat:
+// no colors, and a command starts with a slash.
+func chatText(text string) string {
+	return terminalHint.ReplaceAllStringFunc(colorCodes.ReplaceAllString(text, ""), func(hint string) string {
+		found := terminalHint.FindStringSubmatch(hint)
+		if found[1] != "" {
+			return "Send /" + found[2]
+		}
+		return "/" + found[2]
+	})
+}
+
 func (b *bot) reply(ctx context.Context, chat int64, output string) {
-	parts := chunks(output, botChunk)
-	if len(parts) == 0 {
-		parts = []string{"Done."}
+	pages := textPages(output)
+	if len(pages) == 0 {
+		pages = reportPages{"Done."}
 	}
-	for _, part := range parts {
-		b.send(ctx, chat, "<pre>"+html.EscapeString(part)+"</pre>")
-	}
+	b.sendPages(ctx, chat, pages)
 }
 
 // execute runs a command of the command line and returns its output,
 // without colors, and its exit status.
-func (b *bot) execute(args []string) (string, int) {
+func (b *bot) execute(args []string, report *reportPages) (string, int) {
 	b.lock.Lock()
 	defer b.lock.Unlock()
 	var output bytes.Buffer
 	plain := &colorprofile.Writer{Forward: &output, Profile: colorprofile.NoTTY}
-	status := run(args, streams{stdout: plain, stderr: plain, plain: true})
+	status := run(args, streams{stdout: plain, stderr: plain, plain: true, report: report})
 	// The command line tells about a terminal. A chat has none.
-	return strings.ReplaceAll(output.String(), " when input is not a terminal", ""), status
+	return chatText(strings.ReplaceAll(output.String(), " when input is not a terminal", "")), status
 }
 
 func (b *bot) message(ctx context.Context, message *telegram.Message) {
@@ -342,7 +372,19 @@ func (b *bot) command(ctx context.Context, user, chat int64, args []string, text
 		b.advance(ctx, chat, started)
 		return
 	}
-	output, status := b.execute(args)
+	var report reportPages
+	output, status := b.execute(args, &report)
+	if status == 0 && slices.ContainsFunc(args[1:], isHelp) {
+		var lines []string
+		for _, line := range strings.Split(output, "\n") {
+			lines = append(lines, strings.Join(strings.Fields(line), " "))
+		}
+		output = strings.ReplaceAll(strings.Join(lines, "\n"), "finux ", "/")
+	}
+	if status == 0 && len(report) > 0 {
+		b.sendPages(ctx, chat, append(textPages(output), report...))
+		return
+	}
 	if status == 2 && missingReference(output) && b.pick(ctx, user, chat, args, text) {
 		return
 	}
@@ -393,6 +435,10 @@ func (b *bot) callback(ctx context.Context, press *telegram.Callback) {
 		return
 	}
 	answer, key, _ := strings.Cut(press.Data, ":")
+	if answer == "page" {
+		b.turnPage(ctx, press, key)
+		return
+	}
 	if answer == "w" {
 		b.pressed(ctx, press, key)
 		return
@@ -402,13 +448,19 @@ func (b *bot) callback(ctx context.Context, press *telegram.Callback) {
 	if !known || asked.user != press.From.ID || time.Now().After(asked.expires) {
 		return
 	}
+	if answer == "p" {
+		if page, ok := choicePage(item, len(asked.choices)); ok {
+			b.editChoices(ctx, press.Message.Chat.ID, press.Message.ID, asked.prompt, choiceKeyboard(asked.choices, "p:"+key+":", page, telegram.Button{Text: "Cancel", Data: "no:" + key}))
+			return
+		}
+	}
 	delete(b.questions, key)
 	chat, command := press.Message.Chat.ID, "<code>"+html.EscapeString(asked.text)+"</code>"
 	edit := func(text string) { b.edit(ctx, chat, press.Message.ID, text) }
 	switch answer {
 	case "yes":
 		edit("Confirmed:\n" + command)
-		output, status := b.execute(asked.args)
+		output, status := b.execute(asked.args, nil)
 		if status == 2 && missingReference(output) && b.pick(ctx, asked.user, chat, asked.args, asked.text) {
 			return
 		}
@@ -430,7 +482,11 @@ func (b *bot) callback(ctx context.Context, press *telegram.Callback) {
 
 // edit replaces the text of a message of the bot and removes its buttons.
 func (b *bot) edit(ctx context.Context, chat, message int64, text string) {
-	if err := b.client.EditMessage(ctx, chat, message, text, nil); err != nil && !errors.Is(err, context.Canceled) {
+	b.editChoices(ctx, chat, message, text, nil)
+}
+
+func (b *bot) editChoices(ctx context.Context, chat, message int64, text string, keys [][]telegram.Button) {
+	if err := b.client.EditMessage(ctx, chat, message, text, keys); err != nil && !errors.Is(err, context.Canceled) {
 		b.log("Telegram: change a message: %v", err)
 	}
 }

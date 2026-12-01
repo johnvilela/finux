@@ -186,7 +186,7 @@ func (c *accountsCommand) list(args []string) error {
 		accounts = account.Mine(accounts)
 	}
 	if len(accounts) == 0 || !c.interactive {
-		return c.print(ui.AccountTable(accounts, c.plain))
+		return c.print(ui.AccountTable(accounts, c.plain, c.recordSink()))
 	}
 	index, err := pick("Accounts", "account", "accounts", ui.AccountEntries(accounts))
 	if errors.Is(err, cancelled) {
@@ -216,11 +216,11 @@ func (c *accountsCommand) card(current account.Account) error {
 	notes := ""
 	if transactionsReady(c.db) {
 		var err error
-		if notes, err = openNotes(c.db, note.LinkAccount, current.ID, c.plain); err != nil {
+		if notes, err = openNotes(c.db, note.LinkAccount, current.ID, c.plain, c.recordSink()); err != nil {
 			return err
 		}
 	}
-	return c.print(ui.AccountCard(current, c.plain) + notes)
+	return c.print(ui.AccountCard(current, c.plain, c.recordSink()) + notes)
 }
 
 // checkFlags validates the values of the flags that were given.

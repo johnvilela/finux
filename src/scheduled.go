@@ -290,7 +290,7 @@ func (c *scheduledCommand) details(current schedule.Schedule) (string, error) {
 	return ui.ScheduleDetailsView(ui.ScheduleDetails{
 		View: view, Transactions: created, Today: today(),
 		AutomaticOff: !setting.NewStore(c.db).Enabled(setting.AutomaticSchedules),
-	}, c.plain), nil
+	}, c.plain, c.recordSink()), nil
 }
 
 func (c *scheduledCommand) list(args []string) error {
@@ -311,7 +311,7 @@ func (c *scheduledCommand) list(args []string) error {
 		return err
 	}
 	if len(views) == 0 || !c.interactive {
-		return c.print(ui.ScheduleTable(views, today(), c.plain))
+		return c.print(ui.ScheduleTable(views, today(), c.plain, c.recordSink()))
 	}
 	index, err := pick("Scheduled transactions", "schedule", "schedules", ui.ScheduleEntries(views, today()))
 	if errors.Is(err, cancelled) {

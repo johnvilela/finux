@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"html"
 	"strconv"
 	"strings"
@@ -24,10 +23,7 @@ import (
 )
 
 const (
-	// botButtons is the largest number of items that a question shows.
-	botButtons = 30
-	// botRecent is the number of transactions that a question shows.
-	botRecent = 10
+	choicesPerPage = 6
 	// botRow is the number of buttons in one row.
 	botRow = 3
 )
@@ -315,6 +311,29 @@ func keyboard(buttons []telegram.Button, last ...telegram.Button) [][]telegram.B
 	return append(rows, last)
 }
 
+func choiceKeyboard(choices []choice, prefix string, page int, last ...telegram.Button) [][]telegram.Button {
+	start := page * choicesPerPage
+	end := min(start+choicesPerPage, len(choices))
+	var buttons []telegram.Button
+	for i := start; i < end; i++ {
+		buttons = append(buttons, telegram.Button{Text: choices[i].label, Data: prefix + strconv.Itoa(i)})
+	}
+	var nav []telegram.Button
+	if page > 0 {
+		nav = append(nav, telegram.Button{Text: "Previous", Data: prefix + "page" + strconv.Itoa(page-1)})
+	}
+	if end < len(choices) {
+		nav = append(nav, telegram.Button{Text: "Next", Data: prefix + "page" + strconv.Itoa(page+1)})
+	}
+	return keyboard(buttons, append(nav, last...)...)
+}
+
+func choicePage(button string, count int) (int, bool) {
+	value, ok := strings.CutPrefix(button, "page")
+	page, err := strconv.Atoi(value)
+	return page, ok && err == nil && count > 0 && page >= 0 && page <= (count-1)/choicesPerPage
+}
+
 // advance asks the next question of a guide. After the last answer it
 // runs the command with the answers as its options.
 func (b *bot) advance(ctx context.Context, chat int64, current *wizard) {
@@ -360,11 +379,13 @@ func (b *bot) advance(ctx context.Context, chat int64, current *wizard) {
 		return
 	}
 	b.serial++
-	current.key, current.choices, current.expires = strconv.Itoa(b.serial), choices[:min(len(choices), botButtons)], time.Now().Add(botMemory)
-	buttons := make([]telegram.Button, len(current.choices))
-	for i, option := range current.choices {
-		buttons[i] = telegram.Button{Text: option.label, Data: fmt.Sprintf("w:%s:%d", current.key, i)}
-	}
+	current.key, current.choices, current.expires = strconv.Itoa(b.serial), choices, time.Now().Add(botMemory)
+	text, keys := current.prompt(0)
+	b.send(ctx, chat, text, keys...)
+}
+
+func (current *wizard) prompt(page int) (string, [][]telegram.Button) {
+	asked := current.steps[current.index]
 	var last []telegram.Button
 	if asked.optional {
 		last = append(last, telegram.Button{Text: "Skip", Data: "w:" + current.key + ":s"})
@@ -374,7 +395,7 @@ func (b *bot) advance(ctx context.Context, chat int64, current *wizard) {
 	if len(current.answers) == 0 {
 		text = "<b>" + current.title + "</b>\n" + text
 	}
-	b.send(ctx, chat, text, keyboard(buttons, last...)...)
+	return text, choiceKeyboard(current.choices, "w:"+current.key+":", page, last...)
 }
 
 // answer takes a written answer to the question of a guide.
@@ -396,6 +417,11 @@ func (b *bot) pressed(ctx context.Context, press *telegram.Callback, data string
 	key, button, _ := strings.Cut(data, ":")
 	current := b.wizards[chat]
 	if current == nil || current.key != key || current.user != press.From.ID || time.Now().After(current.expires) {
+		return
+	}
+	if page, ok := choicePage(button, len(current.choices)); ok {
+		text, keys := current.prompt(page)
+		b.editChoices(ctx, chat, press.Message.ID, text, keys)
 		return
 	}
 	asked := current.steps[current.index]
@@ -507,14 +533,14 @@ func items(db *gorm.DB, module, command string) (choices []choice, noun string, 
 		noun = "transaction"
 		var found []transaction.View
 		found, err = transaction.NewStore(db).List(transaction.Filter{})
-		for _, current := range found[:min(len(found), botRecent)] {
+		for _, current := range found {
 			id := strconv.FormatUint(uint64(current.ID), 10)
 			choices = append(choices, choice{id + " " + current.Title, id})
 		}
 	default:
 		err = errors.New("no items")
 	}
-	return choices[:min(len(choices), botButtons)], noun, err
+	return choices, noun, err
 }
 
 // pick asks which item a command is for, with one button for each
@@ -532,12 +558,8 @@ func (b *bot) pick(ctx context.Context, user, chat int64, args []string, text st
 	if err != nil || len(choices) == 0 {
 		return false
 	}
-	key := b.ask(question{user: user, args: args, text: text, choices: choices})
-	buttons := make([]telegram.Button, len(choices))
-	for i, option := range choices {
-		buttons[i] = telegram.Button{Text: option.label, Data: fmt.Sprintf("p:%s:%d", key, i)}
-	}
-	b.send(ctx, chat, "Which "+noun+"?\n<code>"+html.EscapeString(text)+"</code>",
-		keyboard(buttons, telegram.Button{Text: "Cancel", Data: "no:" + key})...)
+	prompt := "Which " + noun + "?\n<code>" + html.EscapeString(text) + "</code>"
+	key := b.ask(question{user: user, args: args, text: text, choices: choices, prompt: prompt})
+	b.send(ctx, chat, prompt, choiceKeyboard(choices, "p:"+key+":", 0, telegram.Button{Text: "Cancel", Data: "no:" + key})...)
 	return true
 }

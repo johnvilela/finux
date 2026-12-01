@@ -362,6 +362,10 @@ func (c *transactionsCommand) list(args []string) error {
 		if err != nil {
 			return err
 		}
+		if c.report != nil && len(views) > 0 {
+			c.report.transactions(views, notice+notes)
+			return nil
+		}
 		return c.print(ui.TransactionTable(views, c.plain) + notice + notes)
 	}
 	title := "Transactions"
@@ -382,7 +386,7 @@ func (c *transactionsCommand) list(args []string) error {
 // details shows a transaction. In a terminal the card has the buttons
 // that edit and delete the transaction.
 func (c *transactionsCommand) details(view transaction.View) error {
-	card := ui.TransactionCard(view, c.plain)
+	card := ui.TransactionCard(view, c.plain, c.recordSink())
 	if !c.interactive {
 		return c.print(card)
 	}

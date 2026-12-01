@@ -167,7 +167,7 @@ func noteViews(db *gorm.DB, notes []note.Note) ([]ui.NoteView, error) {
 
 // openNotes returns the section of the open notes of one record, for
 // the end of its details. link is one of the links of a note.
-func openNotes(db *gorm.DB, link string, id uint, plain bool) (string, error) {
+func openNotes(db *gorm.DB, link string, id uint, plain bool, sink ui.RecordSink) (string, error) {
 	filter := note.Filter{}
 	switch link {
 	case note.LinkGoal:
@@ -183,7 +183,7 @@ func openNotes(db *gorm.DB, link string, id uint, plain bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ui.NoteSection(notes, today(), plain), nil
+	return ui.NoteSection(notes, today(), plain, sink), nil
 }
 
 // dueNotes returns one line that tells how many notes are due, or ""
@@ -244,7 +244,7 @@ func (c *notesCommand) card(current note.Note) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ui.NoteCard(views[0], today(), c.plain), nil
+	return ui.NoteCard(views[0], today(), c.plain, c.recordSink()), nil
 }
 
 // links finds the records that the text of the link options names.
@@ -331,7 +331,7 @@ func (c *notesCommand) list(args []string) error {
 	}
 	delete(given, "all")
 	if len(views) == 0 || !c.interactive {
-		return c.print(ui.NoteTable(views, today(), len(given) > 0, c.plain))
+		return c.print(ui.NoteTable(views, today(), len(given) > 0, c.plain, c.recordSink()))
 	}
 	index, err := pick("Notes", "note", "notes", ui.NoteEntries(views, today()))
 	if errors.Is(err, cancelled) {
@@ -341,7 +341,7 @@ func (c *notesCommand) list(args []string) error {
 	if err != nil {
 		return err
 	}
-	return c.print(ui.NoteCard(views[index], today(), c.plain))
+	return c.print(ui.NoteCard(views[index], today(), c.plain, c.recordSink()))
 }
 
 func (c *notesCommand) show(args []string) error {

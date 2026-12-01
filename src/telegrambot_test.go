@@ -278,8 +278,6 @@ func botHome(t *testing.T) string {
 	return home
 }
 
-func pre(text string) string { return "<pre>" + text + "</pre>" }
-
 // finux runs a command that talks to Telegram: it uses the fake server.
 func (f *fakeTelegram) finux(home string, args ...string) (stdout, stderr string, status int) {
 	f.t.Helper()
@@ -369,17 +367,17 @@ func TestBotTakesAnInvite(t *testing.T) {
 func TestBotRunsCommands(t *testing.T) {
 	home, f := botHome(t), newFakeTelegram(t)
 	stop := startDaemon(t, home, f)
-	if got := f.ask(42, "/ac"); !strings.HasPrefix(got, "<pre>CODE") || !strings.Contains(got, "INTER") || strings.Contains(got, "\x1b") {
+	if got := f.ask(42, "/ac"); !strings.HasPrefix(got, "<b>Accounts</b>") || !strings.Contains(got, "INTER") || strings.Contains(got, "\x1b") {
 		t.Fatalf("/ac = %q", got)
 	}
-	if got := f.ask(42, `/tx add --title "Weekly market" --value 50,25 --account inter --category food --date 17/11/2026`); got != pre("✓ Transaction 1 created") {
+	if got := f.ask(42, `/tx add --title "Weekly market" --value 50,25 --account inter --category food --date 17/11/2026`); got != "✓ Transaction 1 created" {
 		t.Fatalf("/tx add = %q", got)
 	}
 	// A phone changes two dashes to a long dash, and quotes to curly ones.
-	if got := f.ask(42, "/transactions add —title “Bus ticket” —value 5 —account INTER —category OTHER —type expense"); got != pre("✓ Transaction 2 created") {
+	if got := f.ask(42, "/transactions add —title “Bus ticket” —value 5 —account INTER —category OTHER —type expense"); got != "✓ Transaction 2 created" {
 		t.Fatalf("/tx add from a phone = %q", got)
 	}
-	if got := f.ask(42, "/tx 2"); !strings.Contains(got, "Bus ticket") || !strings.Contains(got, "Status    cleared") {
+	if got := f.ask(42, "/tx 2"); !strings.Contains(got, "Bus ticket") || !strings.Contains(got, "Status: cleared") {
 		t.Fatalf("/tx 2 = %q", got)
 	}
 	// Telegram has no dash in a command, and adds the name of the bot.
@@ -394,7 +392,7 @@ func TestBotRunsCommands(t *testing.T) {
 		t.Fatalf("/tx 3 = %q", got)
 	}
 	// An error of the command line comes back as it is.
-	if got := f.ask(42, "/tx 99"); got != pre("finux: transaction not found: 99") {
+	if got := f.ask(42, "/tx 99"); got != "finux: transaction not found: 99" {
 		t.Fatalf("/tx 99 = %q", got)
 	}
 	if got := f.ask(42, `/tx add --title "no end`); got != "A quote in the message has no end." {
@@ -468,14 +466,14 @@ func TestBotAsksBeforeADelete(t *testing.T) {
 	if changed := f.next(); changed.method != "editMessageText" || changed.text != "Confirmed:\n<code>/tx delete 1</code>" || len(changed.buttons) != 0 {
 		t.Fatalf("after Confirm = %+v", changed)
 	}
-	if result := f.next(); result.text != pre("✓ Transaction 1 deleted") {
+	if result := f.next(); result.text != "✓ Transaction 1 deleted" {
 		t.Fatalf("result = %+v", result)
 	}
 	// A second press does nothing.
 	f.press(42, question, "Confirm")
 	f.quiet()
 	// With --yes there is no question.
-	if got := f.ask(42, "/tx delete 2 --yes"); got != pre("✓ Transaction 2 deleted") {
+	if got := f.ask(42, "/tx delete 2 --yes"); got != "✓ Transaction 2 deleted" {
 		t.Fatalf("/tx delete --yes = %q", got)
 	}
 }
@@ -488,5 +486,81 @@ func TestDaemonRunsWithoutABot(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if log := stop(); !strings.Contains(log, "Finux daemon started") || !strings.Contains(log, "Telegram bot is off: no token") || !strings.Contains(log, "Finux daemon stopped") {
 		t.Fatalf("log:\n%s", log)
+	}
+}
+
+func TestBotPagesFinancialLists(t *testing.T) {
+	home, f := botHome(t), newFakeTelegram(t)
+	for i := 1; i <= 7; i++ {
+		succeed(t, home, "tx", "add", "--date", fmt.Sprintf("%02d/11/2026", i), "--title", fmt.Sprintf("Shop & %d", i), "--account", "INTER", "--category", "OTHER", "--type", "expense", "--value", "10")
+	}
+	succeed(t, home, "cc", "add", "--code", "VISA", "--name", "Visa <Blue>", "--limit", "1000", "--currency", "BRL", "--closing", "20", "--due", "28")
+	startDaemon(t, home, f)
+	f.say(42, "/tx --date 11/2026")
+	first := f.next()
+	if !strings.Contains(first.text, "Shop &amp; 7") || strings.Contains(first.text, "Shop &amp; 2") || strings.Contains(first.text, "<pre>") {
+		t.Fatalf("first page: %s", first.text)
+	}
+	f.quiet()
+	f.press(42, first, "Next")
+	second := f.next()
+	if second.method != "editMessageText" || second.id != first.id || !strings.Contains(second.text, "Shop &amp; 2") || strings.Contains(second.text, "Shop &amp; 7") {
+		t.Fatalf("second page: %+v", second)
+	}
+	f.press(42, second, "Previous")
+	if back := f.next(); back.text != first.text {
+		t.Fatalf("previous page: %s", back.text)
+	}
+	got := f.ask(42, "/cc")
+	for _, want := range []string{"Visa &lt;Blue&gt;", "Available", "Used", "Limit", "Closes", "Due"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("card lacks %q: %s", want, got)
+		}
+	}
+}
+
+func TestTelegramListAndDetailFormats(t *testing.T) {
+	home := webHome(t)
+	succeed(t, home, "config", "telegram", "token", testToken)
+	succeed(t, home, "config", "telegram", "allow", "42", "Reader")
+	f := newFakeTelegram(t)
+	startDaemon(t, home, f)
+	for _, tc := range []struct{ cmd, heading, field string }{
+		{"/ac", "Accounts", "Balance:"}, {"/ct", "Categories", "Type:"}, {"/gl", "Goals", "Target:"},
+		{"/bg", "Budgets", "Spent:"}, {"/sc", "Scheduled transactions", "Repeats:"}, {"/nt", "Notes", "Status:"},
+	} {
+		got := f.ask(42, tc.cmd)
+		if !strings.HasPrefix(got, "<b>"+tc.heading+"</b>") || !strings.Contains(got, tc.field) || strings.Contains(got, "<pre>") {
+			t.Errorf("%s: %s", tc.cmd, got)
+		}
+	}
+	for _, cmd := range []string{"/ac INTER", "/ct FOOD", "/gl TRIP", "/bg FOOD", "/sc RENT", "/cc VISA", "/nt 1", "/tx 1"} {
+		got := f.ask(42, cmd)
+		if !strings.Contains(got, "ID: ") || strings.Contains(got, "<pre>") {
+			t.Errorf("%s: %s", cmd, got)
+		}
+	}
+}
+
+func TestTelegramTextSpeaksTelegram(t *testing.T) {
+	home := webHome(t)
+	succeed(t, home, "config", "telegram", "token", testToken)
+	succeed(t, home, "config", "telegram", "allow", "42", "Reader")
+	f := newFakeTelegram(t)
+	startDaemon(t, home, f)
+	list := f.ask(42, "/tx")
+	if !strings.Contains(list, "is due. Send /sc.") || strings.Contains(list, "\x1b") || strings.Contains(list, "finux") {
+		t.Errorf("/tx notices: %q", list)
+	}
+	for cmd, heading := range map[string]string{"/tx 1": "<b>Shoes</b>\n", "/ac INTER": "<b>INTER  Banco Inter</b>\n", "/bg FOOD": "<b>FOOD  Food</b>\n"} {
+		if got := f.ask(42, cmd); !strings.HasPrefix(got, heading) {
+			t.Errorf("%s: %s", cmd, got)
+		}
+	}
+	if got := f.ask(42, "/tx --help"); !strings.Contains(got, "Usage: /transactions [command]") || strings.Contains(got, "finux") {
+		t.Errorf("/tx --help: %s", got)
+	}
+	if got := f.ask(42, "/nt done 1"); strings.Contains(got, "<b>") {
+		t.Errorf("/nt done: %s", got)
 	}
 }

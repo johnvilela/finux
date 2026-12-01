@@ -179,8 +179,8 @@ func (c *goalsCommand) details(current goal.Goal) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	notes, err := openNotes(c.db, note.LinkGoal, current.ID, c.plain)
-	return ui.GoalDetailsView(details, c.plain) + notes, err
+	notes, err := openNotes(c.db, note.LinkGoal, current.ID, c.plain, c.recordSink())
+	return ui.GoalDetailsView(details, c.plain, c.recordSink()) + notes, err
 }
 
 func (c *goalsCommand) list(args []string) error {
@@ -193,7 +193,7 @@ func (c *goalsCommand) list(args []string) error {
 		return err
 	}
 	if len(goals) == 0 || !c.interactive {
-		return c.print(ui.GoalTable(goals, today(), c.plain))
+		return c.print(ui.GoalTable(goals, today(), c.plain, c.recordSink()))
 	}
 	index, err := pick("Goals", "goal", "goals", ui.GoalEntries(goals, today()))
 	if errors.Is(err, cancelled) {

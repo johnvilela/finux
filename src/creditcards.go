@@ -199,8 +199,8 @@ func (c *creditCardsCommand) details(current card.Card) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	notes, err := openNotes(c.db, note.LinkCard, current.ID, c.plain)
-	return ui.CardDetailsView(details, c.plain) + notes, err
+	notes, err := openNotes(c.db, note.LinkCard, current.ID, c.plain, c.recordSink())
+	return ui.CardDetailsView(details, c.plain, c.recordSink()) + notes, err
 }
 
 // gather reads the open bill of a credit card, its transactions and the
@@ -241,6 +241,10 @@ func (c *creditCardsCommand) list(args []string) error {
 	}
 	if !all {
 		cards = card.Mine(cards)
+	}
+	if c.report != nil && len(cards) > 0 {
+		c.report.cards(cards)
+		return nil
 	}
 	if len(cards) == 0 || !c.interactive {
 		return c.print(ui.CardTable(cards, c.plain))
@@ -288,6 +292,10 @@ func (c *creditCardsCommand) bills(args []string) error {
 	bills, err := c.store.Bills(found.ID)
 	if err != nil {
 		return err
+	}
+	if c.report != nil && len(bills) > 0 {
+		c.report.bills(found, bills)
+		return nil
 	}
 	return c.print(ui.BillTable(found, bills, today(), c.plain))
 }

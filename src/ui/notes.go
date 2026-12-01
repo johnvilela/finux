@@ -102,7 +102,8 @@ func NoteEntries(views []NoteView, today string) []Entry {
 // NoteTable renders notes as a table. Plain output has no colors and no
 // borders, for pipes and files. filtered tells that a filter chose the
 // notes, for the text of an empty list.
-func NoteTable(views []NoteView, today string, filtered, plain bool) string {
+func NoteTable(views []NoteView, today string, filtered, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if len(views) == 0 {
 		if filtered {
 			return "No notes match the filter.\n"
@@ -119,6 +120,10 @@ func NoteTable(views []NoteView, today string, filtered, plain bool) string {
 	}
 	count := noteCount(len(views))
 	if plain {
+		if layout != nil {
+			layout("Notes", headers, rows)
+			return ""
+		}
 		return plainTable(headers, rows, -1) + count + "\n"
 	}
 	rendered := table.New().
@@ -145,7 +150,8 @@ func NoteTable(views []NoteView, today string, filtered, plain bool) string {
 
 // NoteCard renders the details of one note. Plain output has no colors
 // and no borders, for pipes and files.
-func NoteCard(view NoteView, today string, plain bool) string {
+func NoteCard(view NoteView, today string, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	id := strconv.FormatUint(uint64(view.ID), 10)
 	status := view.Status(today)
 	place := "Account"
@@ -182,7 +188,7 @@ func NoteCard(view NoteView, today string, plain bool) string {
 		}
 		all = append(all, [2]string{"Created", created}, [2]string{"Updated", updated})
 		for _, field := range all {
-			lines = append(lines, fmt.Sprintf("%-10s%s", field[0], field[1]))
+			lines = append(lines, layout.field(10, field))
 		}
 		return strings.Join(lines, "\n") + "\n"
 	}
@@ -222,7 +228,8 @@ func NoteCard(view NoteView, today string, plain bool) string {
 
 // NoteSection renders the notes of a record, for the end of its
 // details. It is "" when the record has none.
-func NoteSection(notes []note.Note, today string, plain bool) string {
+func NoteSection(notes []note.Note, today string, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if len(notes) == 0 {
 		return ""
 	}
@@ -231,6 +238,10 @@ func NoteSection(notes []note.Note, today string, plain bool) string {
 		rows[i] = []string{strconv.FormatUint(uint64(current.ID), 10) + " ", current.Title, noteRemind(current), current.Status(today)}
 	}
 	if plain {
+		if layout != nil {
+			layout("Notes", []string{"ID", "TITLE", "REMIND", "STATUS"}, rows)
+			return ""
+		}
 		return "\nNotes\n" + plainTable(rows[0], rows[1:], -1)
 	}
 	const indent = "   "

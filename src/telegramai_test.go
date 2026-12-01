@@ -233,3 +233,18 @@ func TestDaemonCleansTheInbox(t *testing.T) {
 		t.Fatalf("a new file is gone: %v", err)
 	}
 }
+
+func TestBotPagesLongAIAnswers(t *testing.T) {
+	_, f, _ := aiBot(t)
+	f.say(42, "/ai "+strings.Repeat("detail ", 150)+"last <item>")
+	first := f.next()
+	if strings.Contains(first.text, "last") {
+		t.Fatal("long answer sent in full")
+	}
+	f.quiet()
+	f.press(42, first, "Next")
+	second := f.next()
+	if second.id != first.id || !strings.Contains(second.text, "last &lt;item&gt;") {
+		t.Fatalf("last page: %+v", second)
+	}
+}

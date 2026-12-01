@@ -149,9 +149,8 @@ func TestDaemonSendsTheResume(t *testing.T) {
 	if first.chat+second.chat != 942 || first.text != second.text {
 		t.Fatalf("the two people did not get the same resume: %+v, %+v", first, second)
 	}
-	want := on(t, home, "2026-11-17", "rs")
-	if first.text != pre(strings.TrimRight(want, "\n")) {
-		t.Fatalf("resume = %q, want the output of 'finux rs':\n%s", first.text, want)
+	if got := f.ask(42, "/rs"); got != first.text || !strings.Contains(got, "<b>November 2026</b>") || !strings.Contains(got, "Balance") || strings.Contains(got, "<pre>") {
+		t.Fatalf("scheduled summary %q, manual summary %q", first.text, got)
 	}
 	f.quiet()
 	stop()
@@ -169,7 +168,7 @@ func TestDaemonSendsTheResume(t *testing.T) {
 	succeed(t, home, "config", "set", "telegram-resume-time", "00:00")
 	succeed(t, home, "config", "set", "telegram-resume", "monthly")
 	startDaemon(t, home, f, "FINUX_TODAY=2026-12-01")
-	if got := f.next().text; !strings.HasPrefix(got, "<pre>") {
+	if got := f.next().text; !strings.Contains(got, "<b>December 2026</b>") {
 		t.Fatalf("monthly resume = %q", got)
 	}
 }

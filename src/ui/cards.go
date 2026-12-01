@@ -202,7 +202,8 @@ const offLimitLabel = "Off limit"
 // CardDetailsView renders the details of one credit card and the
 // transactions of its open bill. Plain output has no colors and no
 // borders, for pipes and files.
-func CardDetailsView(details CardDetails, plain bool) string {
+func CardDetailsView(details CardDetails, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if !plain {
 		return styledCardDetails(details)
 	}
@@ -234,7 +235,7 @@ func CardDetailsView(details CardDetails, plain bool) string {
 	}
 	lines = append(lines, "")
 	for _, field := range fields {
-		lines = append(lines, fmt.Sprintf("%-11s%s", field[0], field[1]))
+		lines = append(lines, layout.field(11, field))
 	}
 	lines = append(lines, "")
 	for _, pending := range details.Pending {
@@ -257,7 +258,7 @@ func CardDetailsView(details CardDetails, plain bool) string {
 				money.Format(view.Amount, current.Currency),
 			}
 		}
-		out += plainTable([]string{"ID", "DATE", "TITLE", "CATEGORY", "VALUE"}, rows, 4)
+		out += layout.table("Transactions", []string{"ID", "DATE", "TITLE", "CATEGORY", "VALUE"}, rows, 4)
 	}
 	if virtual := virtualTotal(details.Transactions, current.Currency); virtual != "" {
 		out += virtualLabel + "  " + virtual + "\n"

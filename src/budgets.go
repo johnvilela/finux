@@ -280,8 +280,8 @@ func (c *budgetsCommand) details(current budget.Budget, date string, history int
 	if err != nil {
 		return "", err
 	}
-	notes, err := openNotes(c.db, note.LinkBudget, current.ID, c.plain)
-	return ui.BudgetDetailsView(details, c.plain) + notes, err
+	notes, err := openNotes(c.db, note.LinkBudget, current.ID, c.plain, c.recordSink())
+	return ui.BudgetDetailsView(details, c.plain, c.recordSink()) + notes, err
 }
 
 func (c *budgetsCommand) list(args []string) error {
@@ -294,7 +294,7 @@ func (c *budgetsCommand) list(args []string) error {
 		return err
 	}
 	if len(budgets) == 0 || !c.interactive {
-		return c.print(ui.BudgetTable(budgets, today(), c.plain))
+		return c.print(ui.BudgetTable(budgets, today(), c.plain, c.recordSink()))
 	}
 	index, err := pick("Budgets", "budget", "budgets", ui.BudgetEntries(budgets, today()))
 	if errors.Is(err, cancelled) {

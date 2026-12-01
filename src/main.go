@@ -13,6 +13,7 @@ import (
 
 // streams holds the outputs of a command and what the terminal can do.
 type streams struct {
+	report         *reportPages // Set for commands that render a Telegram list.
 	stdout, stderr io.Writer
 	// interactive is true when input and output are terminals, so forms
 	// and selectors can open.

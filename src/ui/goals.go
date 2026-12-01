@@ -66,7 +66,8 @@ func GoalEntries(goals []goal.Goal, today string) []Entry {
 
 // GoalTable renders goals as a table. Plain output has no colors and no
 // borders, for pipes and files.
-func GoalTable(goals []goal.Goal, today string, plain bool) string {
+func GoalTable(goals []goal.Goal, today string, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if len(goals) == 0 {
 		return "No goals yet. Run 'finux gl add'.\n"
 	}
@@ -91,6 +92,10 @@ func GoalTable(goals []goal.Goal, today string, plain bool) string {
 		count = "1 goal"
 	}
 	if plain {
+		if layout != nil {
+			layout("Goals", headers, rows)
+			return ""
+		}
 		return plainTable(headers, rows, targetColumn) + count + "\n"
 	}
 	rendered := table.New().
@@ -151,7 +156,8 @@ const noLinks = "No transactions linked to this goal."
 
 // GoalDetailsView renders a goal with its progress and its linked
 // transactions.
-func GoalDetailsView(details GoalDetails, plain bool) string {
+func GoalDetailsView(details GoalDetails, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if !plain {
 		return styledGoalDetails(details)
 	}
@@ -182,7 +188,7 @@ func GoalDetailsView(details GoalDetails, plain bool) string {
 	}
 	lines = append(lines, "")
 	for _, field := range fields {
-		lines = append(lines, fmt.Sprintf("%-11s%s", field[0], field[1]))
+		lines = append(lines, layout.field(11, field))
 	}
 	out := strings.Join(lines, "\n") + "\n\n"
 	views, effects := details.effects()
@@ -196,7 +202,7 @@ func GoalDetailsView(details GoalDetails, plain bool) string {
 			view.Account.Code, signedMoney(effects[i], current.Currency),
 		}
 	}
-	return out + plainTable([]string{"ID", "DATE", "TITLE", "TYPE", "ACCOUNT", "EFFECT"}, rows, 5)
+	return out + layout.table("Transactions", []string{"ID", "DATE", "TITLE", "TYPE", "ACCOUNT", "EFFECT"}, rows, 5)
 }
 
 // progressBar draws the part of the target a goal has.

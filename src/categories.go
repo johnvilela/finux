@@ -145,7 +145,7 @@ func (c *categoriesCommand) list(args []string) error {
 		return err
 	}
 	if len(categories) == 0 || !c.interactive {
-		return c.print(ui.CategoryTable(categories, c.plain))
+		return c.print(ui.CategoryTable(categories, c.plain, c.recordSink()))
 	}
 	index, err := pick("Categories", "category", "categories", ui.CategoryEntries(categories))
 	if errors.Is(err, cancelled) {
@@ -155,7 +155,7 @@ func (c *categoriesCommand) list(args []string) error {
 	if err != nil {
 		return err
 	}
-	return c.print(ui.CategoryCard(categories[index], c.plain))
+	return c.print(ui.CategoryCard(categories[index], c.plain, c.recordSink()))
 }
 
 func (c *categoriesCommand) show(args []string) error {
@@ -167,7 +167,7 @@ func (c *categoriesCommand) show(args []string) error {
 	if err != nil {
 		return err
 	}
-	return c.print(ui.CategoryCard(found, c.plain))
+	return c.print(ui.CategoryCard(found, c.plain, c.recordSink()))
 }
 
 // categoryFlags defines the options of add and edit and returns the

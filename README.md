@@ -1219,8 +1219,10 @@ While the daemon runs, it does this:
   a schedule that is due, a bill that closed, a bill that is due today or
   tomorrow, a late bill, a budget near or over its limit, and a transaction
   that an automatic schedule created. Each reminder comes one time.
-- With `telegram-resume` on `daily` or `monthly`, it sends the output of
-  `finux resume` at the time in `telegram-resume-time`. Monthly is on day 1.
+- With `telegram-resume` on `daily` or `monthly`, it sends one financial summary
+  at the time in `telegram-resume-time`. Monthly is on day 1. Send `/rs`
+  for the breakdown. Telegram lists show up to five records per page, with labeled fields. Choice menus show up to six items. Use **Next** or **Previous** to
+  browse lists, menus, help and long AI replies in the same message. Filters such as `/tx --date 11/2026` still apply.
 - With an address in `daemon-mcp`, it serves the
   [MCP server](#http) there, with all its tools. For an address that other
   computers can reach, set the `FINUX_MCP_TOKEN` environment variable.

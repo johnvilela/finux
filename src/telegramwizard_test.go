@@ -42,19 +42,26 @@ func TestBotGuidesANewTransaction(t *testing.T) {
 		t.Fatalf("buttons of the accounts = %v", question.buttons)
 	}
 	question = f.step(question, "Account or credit card?", "INTER", "Account or credit card: <b>INTER</b>")
-	if !slices.Contains(question.buttons, "FOOD") || !slices.Contains(question.buttons, "OTHER") {
+	if !slices.Contains(question.buttons, "FOOD") || !slices.Contains(question.buttons, "Next") {
 		t.Fatalf("buttons of the categories = %v", question.buttons)
 	}
+	f.press(42, question, "Next")
+	nextChoices := f.next()
+	if nextChoices.id != question.id || !slices.Contains(nextChoices.buttons, "Previous") {
+		t.Fatalf("second page: %+v", nextChoices)
+	}
+	f.press(42, nextChoices, "Previous")
+	question = f.next()
 	question = f.step(question, "Category?", "FOOD", "Category: <b>FOOD</b>")
 	if !reflect.DeepEqual(question.buttons, []string{"Today", "Yesterday", "Cancel"}) {
 		t.Fatalf("buttons of the date = %v", question.buttons)
 	}
 	result := f.step(question, "Date? Press a button or send a date as DD/MM/YYYY.", "Yesterday", "Date: <b>Yesterday</b>")
-	if result.text != pre("✓ Transaction 1 created") {
+	if result.text != "✓ Transaction 1 created" {
 		t.Fatalf("result = %+v", result)
 	}
 	card := f.ask(42, "/tx 1")
-	for _, want := range []string{"Lunch", "Type      expense", "-R$ 45,50", "INTER", "FOOD", "Date      16/11/2026"} {
+	for _, want := range []string{"Lunch", "Type: expense", "-R$ 45,50", "INTER", "FOOD", "Date: 16/11/2026"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("the transaction has no %q:\n%s", want, card)
 		}
@@ -79,13 +86,15 @@ func TestBotGuideAsksTheTypeForAGreyCategory(t *testing.T) {
 	if question = f.next(); question.text != "Category?" {
 		t.Fatalf("question after a written account = %+v", question)
 	}
+	f.press(42, question, "Next")
+	question = f.next()
 	question = f.step(question, "Category?", "OTHER", "Category: <b>OTHER</b>")
 	question = f.step(question, "Expense or income?", "Income", "Expense or income: <b>Income</b>")
 	f.say(42, "05/11/2026")
-	if result := f.next(); result.text != pre("✓ Transaction 1 created") {
+	if result := f.next(); result.text != "✓ Transaction 1 created" {
 		t.Fatalf("result = %+v", result)
 	}
-	if card := f.ask(42, "/tx 1"); !strings.Contains(card, "Type      income") || !strings.Contains(card, "Date      05/11/2026") || !strings.Contains(card, "NU") {
+	if card := f.ask(42, "/tx 1"); !strings.Contains(card, "Type: income") || !strings.Contains(card, "Date: 05/11/2026") || !strings.Contains(card, "NU") {
 		t.Fatalf("transaction:\n%s", card)
 	}
 }
@@ -146,7 +155,7 @@ func TestBotGuideSkipsAnOptionalValue(t *testing.T) {
 		t.Fatalf("buttons of an optional value = %v", question.buttons)
 	}
 	result := f.step(question, "Opening balance? It is optional.", "Skip", "Opening balance: <b>skipped</b>")
-	if !strings.HasPrefix(result.text, "<pre>✓ Account ") || !strings.HasSuffix(result.text, " created</pre>") {
+	if !strings.HasPrefix(result.text, "✓ Account ") || !strings.HasSuffix(result.text, " created") {
 		t.Fatalf("result = %+v", result)
 	}
 	if got := f.ask(42, "/ac"); !strings.Contains(got, "Savings box") {
@@ -173,7 +182,7 @@ func TestBotShowsTheItemsWhenACommandHasNoReference(t *testing.T) {
 		t.Fatalf("buttons of the transactions = %v", question.buttons)
 	}
 	card := f.step(question, "Which transaction?\n<code>/tx show</code>", "1 Lunch", "<code>/tx show 1</code>")
-	if !strings.Contains(card.text, "Lunch") || !strings.Contains(card.text, "ID        1") {
+	if !strings.Contains(card.text, "Lunch") || !strings.Contains(card.text, "ID: 1") {
 		t.Fatalf("card = %+v", card)
 	}
 
@@ -232,10 +241,10 @@ func TestBotGuideAsksTheVirtualCardForACreditCard(t *testing.T) {
 	question = f.step(question, "Outside the limit of the card?", "Yes", "Off limit: <b>Yes</b>")
 	question = f.step(question, "Category?", "FOOD", "Category: <b>FOOD</b>")
 	result := f.step(question, "Date? Press a button or send a date as DD/MM/YYYY.", "Today", "Date: <b>Today</b>")
-	if result.text != pre("✓ Transaction 1 created") {
+	if result.text != "✓ Transaction 1 created" {
 		t.Fatalf("result = %+v", result)
 	}
-	if card := f.ask(42, "/tx 1"); !strings.Contains(card, "Virtual   yes") || !strings.Contains(card, "Off limit yes") || !strings.Contains(card, "VISA") {
+	if card := f.ask(42, "/tx 1"); !strings.Contains(card, "Virtual: yes") || !strings.Contains(card, "Off limit: yes") || !strings.Contains(card, "VISA") {
 		t.Fatalf("the transaction has no mark:\n%s", card)
 	}
 }
@@ -262,11 +271,11 @@ func TestBotGuidesANewNoteAndMarksItDone(t *testing.T) {
 		t.Fatalf("fourth question = %+v", question)
 	}
 	f.say(42, "bank")
-	if result := f.next(); result.text != pre("✓ Note 1 created") {
+	if result := f.next(); result.text != "✓ Note 1 created" {
 		t.Fatalf("result = %+v", result)
 	}
 	card := f.ask(42, "/nt 1")
-	for _, want := range []string{"Ask about the fee", "The bank took R$ 12 in November.", "Remind    20/11/2026", "Tags      #bank", "Source    user"} {
+	for _, want := range []string{"Ask about the fee", "The bank took R$ 12 in November.", "Remind: 20/11/2026", "Tags: #bank", "Source: user"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("the note has no %q:\n%s", want, card)
 		}
@@ -278,7 +287,7 @@ func TestBotGuidesANewNoteAndMarksItDone(t *testing.T) {
 	if !reflect.DeepEqual(question.buttons, []string{"1 Ask about the fee", "Cancel"}) {
 		t.Fatalf("buttons of the notes = %v", question.buttons)
 	}
-	if result := f.step(question, "Which note?\n<code>/nt done</code>", "1 Ask about the fee", "<code>/nt done 1</code>"); result.text != pre("✓ Note 1 done") {
+	if result := f.step(question, "Which note?\n<code>/nt done</code>", "1 Ask about the fee", "<code>/nt done 1</code>"); result.text != "✓ Note 1 done" {
 		t.Fatalf("result of done = %+v", result)
 	}
 }

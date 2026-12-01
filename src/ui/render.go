@@ -20,7 +20,8 @@ const timeLayout = "2006-01-02 15:04"
 
 // AccountTable renders the list of accounts. Plain output has no colors
 // and no borders, for pipes and files.
-func AccountTable(accounts []account.Account, plain bool) string {
+func AccountTable(accounts []account.Account, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if len(accounts) == 0 {
 		return "No accounts yet. Run 'finux ac add'.\n"
 	}
@@ -55,6 +56,10 @@ func AccountTable(accounts []account.Account, plain bool) string {
 		count = "1 account"
 	}
 	if plain {
+		if layout != nil {
+			layout("Accounts", headers, rows)
+			return ""
+		}
 		return plainTable(headers, rows, balanceColumn) + count + "\n"
 	}
 	rendered := table.New().
@@ -109,7 +114,8 @@ func plainTable(headers []string, rows [][]string, rightAligned int) string {
 
 // AccountCard renders the details of one account. Plain output has no
 // colors and no borders, for pipes and files.
-func AccountCard(current account.Account, plain bool) string {
+func AccountCard(current account.Account, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if !plain {
 		return styledCard(current)
 	}
@@ -133,7 +139,7 @@ func AccountCard(current account.Account, plain bool) string {
 	}
 	lines = append(lines, "")
 	for _, field := range fields {
-		lines = append(lines, fmt.Sprintf("%-10s%s", field[0], field[1]))
+		lines = append(lines, layout.field(10, field))
 	}
 	return strings.Join(lines, "\n") + "\n"
 }
@@ -193,7 +199,8 @@ func styledCard(current account.Account) string {
 
 // CategoryTable renders the list of categories. Plain output has no
 // colors and no borders, for pipes and files.
-func CategoryTable(categories []category.Category, plain bool) string {
+func CategoryTable(categories []category.Category, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	if len(categories) == 0 {
 		return "No categories yet. Run 'finux ct add'.\n"
 	}
@@ -215,6 +222,10 @@ func CategoryTable(categories []category.Category, plain bool) string {
 		count = "1 category"
 	}
 	if plain {
+		if layout != nil {
+			layout("Categories", headers, rows)
+			return ""
+		}
 		return plainTable(headers, rows, -1) + count + "\n"
 	}
 	rendered := table.New().
@@ -237,7 +248,8 @@ func CategoryTable(categories []category.Category, plain bool) string {
 
 // CategoryCard renders the details of one category. It is simple for
 // now; it will show more when transactions exist.
-func CategoryCard(current category.Category, plain bool) string {
+func CategoryCard(current category.Category, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	id := strconv.FormatUint(uint64(current.ID), 10)
 	created := current.CreatedAt.Local().Format(timeLayout)
 	updated := current.UpdatedAt.Local().Format(timeLayout)
@@ -250,7 +262,7 @@ func CategoryCard(current category.Category, plain bool) string {
 		for _, field := range [][2]string{
 			{"ID", id}, {"Type", current.Meaning()}, {"Color", current.Color}, {"Created", created}, {"Updated", updated},
 		} {
-			lines = append(lines, fmt.Sprintf("%-10s%s", field[0], field[1]))
+			lines = append(lines, layout.field(10, field))
 		}
 		return strings.Join(lines, "\n") + "\n"
 	}
@@ -385,7 +397,8 @@ func transferLine(view transaction.View) (direction, account string) {
 
 // TransactionCard renders the details of one transaction. Plain output
 // has no colors and no borders, for pipes and files.
-func TransactionCard(view transaction.View, plain bool) string {
+func TransactionCard(view transaction.View, plain bool, sink ...RecordSink) string {
+	layout := recordLayout(sink)
 	id := strconv.FormatUint(uint64(view.ID), 10)
 	value := money.Format(view.Amount, view.Account.Currency)
 	date := transaction.FormatDate(view.Date)
@@ -450,7 +463,7 @@ func TransactionCard(view transaction.View, plain bool) string {
 		}
 		lines = append(lines, "")
 		for _, field := range fields {
-			lines = append(lines, fmt.Sprintf("%-10s%s", field[0], field[1]))
+			lines = append(lines, layout.field(10, field))
 		}
 		return strings.Join(lines, "\n") + "\n"
 	}

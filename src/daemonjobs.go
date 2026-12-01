@@ -236,9 +236,5 @@ func dueResume(db *gorm.DB, settings *setting.Store, store *telegram.Store) ([]s
 	if err := gatherResume(db, &resume); err != nil {
 		return nil, err
 	}
-	var messages []string
-	for _, part := range chunks(ui.ResumeView(resume, true), botChunk) {
-		messages = append(messages, "<pre>"+html.EscapeString(part)+"</pre>")
-	}
-	return messages, nil
+	return resumeReport(resume)[:1], nil
 }
