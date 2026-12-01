@@ -216,8 +216,8 @@
     return h('section', { class: 'band' }, h('div', { class: 'band-head' }, h('h2', null, title), note && h('span', { class: 'note' }, note)), body);
   }
 
-  function tile(label, value, sub, negative) {
-    return h('div', { class: 'tile' }, h('div', { class: 'label' }, label), h('div', { class: 'value' + (negative ? ' neg' : '') }, value), h('div', { class: 'sub' }, sub || ' '));
+  function tile(label, value, sub, negative, overdue) {
+    return h('div', { class: overdue ? 'tile due-late' : 'tile' }, h('div', { class: 'label' }, label), h('div', { class: 'value' + (negative ? ' neg' : '') }, value), h('div', { class: 'sub' }, sub || ' '));
   }
 
   function segments(options, current, choose) {
@@ -463,6 +463,21 @@
     const others = d.accounts.filter((a) => a.currency !== code);
 
     return [
+      band('Cash position', 'As of ' + dayLong(d.today),
+        h('div', { class: 'cash strip' },
+          tile('Available after bills', money(free, code),
+            free < 0 ? 'Shortfall through ' + dm(d.month_end) : money(Math.floor(free / left), code) + ' per day · ' + plural(left, 'day') + ' left', free < 0),
+          tile('Account balance', money(balance, code), plural(own.length, 'account'), balance < 0),
+          tile('Bills through ' + dm(d.month_end), money(toPay, code), late ? plural(late, 'payment') + ' overdue' : next ? 'Next payment on ' + dm(next.date) : 'No payments due', false, late > 0)),
+        h('div', { class: 'grid cols-3' },
+          panel('Upcoming and overdue', '', dues.length ? h('ul', { class: 'rows' },
+            dues.map(dueRow),
+            listed > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'To pay from the accounts'), amount(-listed, code)),
+            toReceive > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'To receive'), amount(toReceive, code, true))) : h('p', { class: 'empty' }, 'No payments due.')),
+          panel('Accounts', others.length ? plural(others.length, 'more account') + ' in other currencies' : '', accounts.length ? h('ul', { class: 'rows' },
+            accounts.map((a) => h('li', { class: a.owner ? 'other' : '' }, chip(a.code, colorOf(a.color)), h('span', { class: 'main' }, a.name, a.owner && ' (' + a.owner + ')'), amount(a.balance.minor, code))),
+            own.length > 1 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'Total ' + code), amount(balance, code))) : h('p', { class: 'empty' }, 'No accounts in ' + code + '.')),
+          panel('Needs attention', '', attention(code, counted)))),
       band(p.label, 'Incomes and expenses. Transfers and payments of bills do not count.',
         h('div', { class: 'panel strip' },
           tile('Income', money(now.income, code), change(sofar.income, before.income, p.before.label)),
@@ -471,21 +486,6 @@
         h('div', { class: 'grid chart-row' },
           chartPanel,
           panel('Top expenses', ranked.length ? plural(ranked.length, 'category').replace('categorys', 'categories') : '', categories.length ? categories : h('p', { class: 'empty' }, 'No expenses in these dates.')))),
-      band('Today', dayLong(d.today) + ' · the same for all dates',
-        h('div', { class: 'panel strip' },
-          tile('Balance', money(balance, code), plural(own.length, 'account'), balance < 0),
-          tile('To pay until ' + dm(d.month_end), money(toPay, code), late ? plural(late, 'payment') + ' late' : next ? 'next on ' + dm(next.date) : 'nothing waits'),
-          tile('Free until the month ends', money(free, code),
-            free < 0 ? 'the balance does not cover the bills' : left <= 1 ? 'the last day of the month' : money(Math.floor(free / left), code) + ' a day · ' + left + ' days left', free < 0)),
-        h('div', { class: 'grid cols-3' },
-          panel('To pay and to receive', '', dues.length ? h('ul', { class: 'rows' },
-            dues.map(dueRow),
-            listed > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'To pay from the accounts'), amount(-listed, code)),
-            toReceive > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'To receive'), amount(toReceive, code, true))) : h('p', { class: 'empty' }, 'Nothing waits for a payment.')),
-          panel('Accounts', others.length ? plural(others.length, 'more account') + ' in other currencies' : '', accounts.length ? h('ul', { class: 'rows' },
-            accounts.map((a) => h('li', { class: a.owner ? 'other' : '' }, chip(a.code, colorOf(a.color)), h('span', { class: 'main' }, a.name, a.owner && ' (' + a.owner + ')'), amount(a.balance.minor, code))),
-            own.length > 1 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'Total ' + code), amount(balance, code))) : h('p', { class: 'empty' }, 'No accounts in ' + code + '.')),
-          panel('Needs attention', '', attention(code, counted)))),
     ];
   }
 
@@ -567,7 +567,7 @@
           h('span', { class: 'muted' }, 'Expenses ', h('span', { class: 'num' }, money(sums.expenses, code))),
           h('span', { class: 'muted' }, 'Net ', h('span', { class: 'num' }, money(sums.income - sums.expenses, code, true)))),
         list.length === 0 ? h('div', { class: 'body' }, h('p', { class: 'empty' }, 'No transactions with these filters. Change the dates or remove a filter.')) : h('div', { class: 'scroll' },
-          h('table', null,
+          h('table', { class: 'transactions-table' },
             h('thead', null, h('tr', null, head('Date', 'date'), head('Title', 'title'), head('Category', 'category', 'hide-s'), head('Account', 'place'), head('Amount', 'amount', 'r'))),
             h('tbody', null, list.slice(0, f.shown).map(row)))),
         list.length > f.shown && h('div', { class: 'more' },
@@ -705,6 +705,7 @@
       if (link.getAttribute('href') === '#' + state.view) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
+    $('page-title').textContent = label(state.view);
     state.redraw = null;
     const view = $('view');
     const failed = state.error && h('div', { class: 'error', role: 'alert' }, h('span', null, state.error), h('button', { type: 'button', class: 'btn', onclick: load }, 'Try again'));
@@ -722,6 +723,8 @@
   function route() {
     const name = location.hash.slice(1);
     state.view = VIEWS.includes(name) ? name : 'overview';
+    $('page-title').textContent = label(state.view);
+    document.querySelector('.view-filters').open = false;
     if (state.data) render();
     window.scrollTo(0, 0);
   }

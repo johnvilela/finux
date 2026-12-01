@@ -54,7 +54,7 @@ func TestWebServesThePage(t *testing.T) {
 	if page.Code != 200 || !strings.HasPrefix(page.Header().Get("Content-Type"), "text/html") {
 		t.Fatalf("page = %d %q", page.Code, page.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"<title>Finux</title>", `src="app.js"`, `href="app.css"`} {
+	for _, want := range []string{"<title>Finux</title>", `src="app.js"`, `href="app.css"`, `<summary>View filters</summary>`, `<h1 id="page-title">Overview</h1>`} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("page lacks %q", want)
 		}
