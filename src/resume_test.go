@@ -175,12 +175,15 @@ func TestTransactionsLeaveOutOtherPersons(t *testing.T) {
 	}
 }
 
-// The dashboard also needs the expenses of each day and the limit in
-// use of the credit cards.
+// The dashboard also needs the incomes and the expenses of each day,
+// the month before and the limit in use of the credit cards.
 func TestResumeGathersTheDaysAndTheCards(t *testing.T) {
 	h := newCardsHome(t)
-	for _, add := range [][]string{{"Market", "300", "NU", "10/11/2026"}, {"Bread", "20", "NU", "10/11/2026"}, {"Dinner", "100", "VISA", "15/11/2026"}, {"Rent", "1000", "NU", "10/10/2026"}} {
-		h.ok("tx", "a", "--title", add[0], "--value", add[1], "--account", add[2], "--category", "FOOD", "--date", add[3])
+	for _, add := range [][]string{
+		{"Market", "300", "NU", "FOOD", "10/11/2026"}, {"Bread", "20", "NU", "FOOD", "10/11/2026"}, {"Dinner", "100", "VISA", "FOOD", "15/11/2026"},
+		{"Salary", "3000", "NU", "SAL", "05/11/2026"}, {"Rent", "1000", "NU", "HOME", "10/10/2026"}, {"Old salary", "2000", "NU", "SAL", "05/10/2026"},
+	} {
+		h.ok("tx", "a", "--title", add[0], "--value", add[1], "--account", add[2], "--category", add[3], "--date", add[4])
 	}
 	db, err := storage.Open(filepath.Join(h.home, "finux.db"))
 	if err != nil {
@@ -191,12 +194,18 @@ func TestResumeGathersTheDaysAndTheCards(t *testing.T) {
 	if err := gatherResume(db, &resume); err != nil {
 		t.Fatal(err)
 	}
-	if len(resume.Flows) != 1 {
-		t.Fatalf("flows = %+v, want one in BRL", resume.Flows)
+	if len(resume.Flows) != 1 || len(resume.Flows[0].Categories) != 1 {
+		t.Fatalf("flows = %+v, want one in BRL with one category", resume.Flows)
 	}
-	daily, want := resume.Flows[0].Daily, [31]int64{9: 32000, 14: 10000}
-	if daily != want {
-		t.Errorf("daily = %v, want %v", daily, want)
+	flow, days := resume.Flows[0], [31]int64{9: 32000, 14: 10000}
+	if flow.Daily != days || flow.Categories[0].Daily != days {
+		t.Errorf("daily = %v and %v, want %v", flow.Daily, flow.Categories[0].Daily, days)
+	}
+	if want := ([31]int64{4: 300000}); flow.DailyIncome != want {
+		t.Errorf("daily income = %v, want %v", flow.DailyIncome, want)
+	}
+	if len(resume.Previous) != 1 || resume.Previous[0].Expenses != 100000 || resume.Previous[0].Income != 200000 || resume.Previous[0].Daily[9] != 100000 {
+		t.Errorf("previous = %+v, want the flows of October", resume.Previous)
 	}
 	if len(resume.Cards) != 1 || resume.Cards[0].Code != "VISA" || resume.Cards[0].Used != 10000 || resume.Cards[0].Limit != 500000 {
 		t.Errorf("cards = %+v, want VISA with R$ 100,00 of R$ 5.000,00", resume.Cards)

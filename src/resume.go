@@ -114,20 +114,24 @@ func monthFlows(views []transaction.View) []ui.ResumeFlow {
 			flow = &ui.ResumeFlow{Currency: currency}
 			flows[currency], spent[currency] = flow, map[uint]*ui.ResumeCategory{}
 		}
+		day := 0
+		if date, err := time.Parse("2006-01-02", view.Date); err == nil {
+			day = date.Day() - 1
+		}
 		if view.Type == transaction.Income {
 			flow.Income += view.Amount
+			flow.DailyIncome[day] += view.Amount
 			continue
 		}
 		flow.Expenses -= view.Amount
-		if day, err := time.Parse("2006-01-02", view.Date); err == nil {
-			flow.Daily[day.Day()-1] -= view.Amount
-		}
+		flow.Daily[day] -= view.Amount
 		group := spent[currency][view.CategoryID]
 		if group == nil {
 			group = &ui.ResumeCategory{Category: view.Category}
 			spent[currency][view.CategoryID] = group
 		}
 		group.Amount -= view.Amount
+		group.Daily[day] -= view.Amount
 	}
 	result := make([]ui.ResumeFlow, 0, len(flows))
 	for currency, flow := range flows {
@@ -185,6 +189,13 @@ func gatherResume(db *gorm.DB, resume *ui.Resume) error {
 		return err
 	}
 	resume.Flows = monthFlows(views)
+	if first, err := time.Parse("2006-01", resume.Month); err == nil {
+		before, err := transaction.NewStore(db).List(transaction.Filter{Period: first.AddDate(0, -1, 0).Format("2006-01"), Mine: !resume.All})
+		if err != nil {
+			return err
+		}
+		resume.Previous = monthFlows(before)
+	}
 	if resume.Accounts, err = account.NewStore(db).List(false, resume.Today); err != nil {
 		return err
 	}

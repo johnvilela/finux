@@ -37,6 +37,9 @@ type Resume struct {
 	// Flows holds the incomes and expenses of the month, one for each
 	// currency that has them.
 	Flows []ResumeFlow
+	// Previous holds the incomes and expenses of the month before, for
+	// the comparison in the dashboard.
+	Previous []ResumeFlow
 	// Accounts, Bills, Budgets and Goals are as they are today. Bills
 	// holds the bills that wait for a payment, the first due date first.
 	// Budgets holds the budgets that have a period today.
@@ -102,9 +105,9 @@ type ResumeFlow struct {
 	Income, Expenses int64
 	// Categories holds the expenses of each category, the largest first.
 	Categories []ResumeCategory
-	// Daily holds the expenses of each day of the month: the first day
-	// is at 0.
-	Daily [31]int64
+	// Daily and DailyIncome hold the expenses and the incomes of each
+	// day of the month: the first day is at 0.
+	Daily, DailyIncome [31]int64
 }
 
 // Net returns the incomes less the expenses.
@@ -136,6 +139,8 @@ func (f ResumeFlow) percent(amount int64) int {
 type ResumeCategory struct {
 	Category category.Category
 	Amount   int64
+	// Daily holds the expenses of each day of the month.
+	Daily [31]int64
 }
 
 // ResumeBill is a bill of a credit card that waits for a payment.
