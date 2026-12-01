@@ -45,6 +45,11 @@ it does the work that needs a process that stays alive:
   resume at the time in telegram-resume-time.
 - With an address in the setting daemon-mcp, it serves the MCP server for
   AI agents there. See 'finux config mcp --help'.
+- With an address in the setting daemon-web, it serves the web dashboard
+  there: a page for the browser that shows and filters the data, and
+  changes nothing. For an address that other computers can reach, set a
+  password in the FINUX_WEB_PASSWORD environment variable. The browser
+  then asks for it; the user name can be any text.
 
 The service is a systemd user unit: ~/.config/systemd/user/finux.service.
 'finux daemon install' writes it for this binary and for the database in
@@ -53,8 +58,8 @@ move the binary. 'finux update' starts the service again by itself. The
 service runs while you are logged in; 'loginctl enable-linger' keeps it
 running after you log out. Without systemd, use 'finux daemon run'.
 
-The daemon reads the token of the bot and the setting daemon-mcp when it
-starts: start it again after you change them. The other settings and the
+The daemon reads the token of the bot and the settings daemon-mcp and
+daemon-web when it starts: start it again after you change them. The other settings and the
 list of the allowed people need no restart.
 `
 }
@@ -96,6 +101,7 @@ func serveDaemon(io streams) error {
 	}
 	token := telegramToken(db)
 	address, _ := setting.NewStore(db).Get(setting.DaemonMCP)
+	webAddress, _ := setting.NewStore(db).Get(setting.DaemonWeb)
 	closeDatabase(db)
 
 	var logLock sync.Mutex
@@ -123,6 +129,13 @@ func serveDaemon(io streams) error {
 		running.Go(func() {
 			if err := serveHTTP(ctx, newMCPServer(false), address, io); err != nil {
 				log("MCP server: %v", err)
+			}
+		})
+	}
+	if webAddress != "" {
+		running.Go(func() {
+			if err := serveWeb(ctx, webAddress, log); err != nil {
+				log("Web dashboard: %v", err)
 			}
 		})
 	}

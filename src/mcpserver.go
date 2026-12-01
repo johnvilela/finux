@@ -148,8 +148,18 @@ func serveHTTP(ctx context.Context, server *mcp.Server, address string, io strea
 	}
 	routes := http.NewServeMux()
 	routes.Handle(mcpPath, server.Handler(token))
-	web := &http.Server{Handler: routes, ReadHeaderTimeout: 10 * time.Second}
+	protection := "no token"
+	if token != "" {
+		protection = "token from " + mcpTokenVariable
+	}
+	fmt.Fprintf(io.stderr, "Finux MCP server listens on http://%s%s (%s)\n", listener.Addr(), mcpPath, protection)
+	return serveUntil(ctx, listener, routes)
+}
 
+// serveUntil serves HTTP on the listener until the process gets an
+// interrupt or ctx ends.
+func serveUntil(ctx context.Context, listener net.Listener, handler http.Handler) error {
+	web := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	interrupt, release := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer release()
 	stopped := make(chan error, 1)
@@ -159,11 +169,6 @@ func serveHTTP(ctx context.Context, server *mcp.Server, address string, io strea
 		defer cancel()
 		stopped <- web.Shutdown(deadline)
 	}()
-	protection := "no token"
-	if token != "" {
-		protection = "token from " + mcpTokenVariable
-	}
-	fmt.Fprintf(io.stderr, "Finux MCP server listens on http://%s%s (%s)\n", listener.Addr(), mcpPath, protection)
 	if err := web.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

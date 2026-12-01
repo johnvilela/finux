@@ -22,7 +22,7 @@ func newStore(t *testing.T) *Store {
 	return NewStore(db)
 }
 
-const allKeys = "automatic-schedules ai-provider ai-model telegram-token telegram-reminders telegram-resume telegram-resume-time daemon-mcp"
+const allKeys = "automatic-schedules ai-provider ai-model telegram-token telegram-reminders telegram-resume telegram-resume-time daemon-mcp daemon-web"
 
 func TestDefinitions(t *testing.T) {
 	definitions := Definitions()
@@ -64,7 +64,7 @@ func TestStore(t *testing.T) {
 		t.Fatal("automatic schedules are on by default")
 	}
 	all, err := store.All()
-	if err != nil || all[AutomaticSchedules] != Off || all[AIProvider] != "none" || len(all) != 8 {
+	if err != nil || all[AutomaticSchedules] != Off || all[AIProvider] != "none" || len(all) != 9 {
 		t.Fatalf("All = %v, %v", all, err)
 	}
 	for input, want := range map[string]string{"on": On, " ON ": On, "true": On, "yes": On, "off": Off, "false": Off, "no": Off} {

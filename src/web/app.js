@@ -1,0 +1,756 @@
+// Finux web dashboard. It reads /api/data one time and filters the data
+// in the browser. It changes nothing in Finux.
+'use strict';
+(() => {
+  const SVG = 'http://www.w3.org/2000/svg';
+  const VIEWS = ['overview', 'transactions', 'cards', 'plans'];
+  const PAGE = 200;
+  const TYPES = [['', 'All'], ['expense', 'Expenses'], ['income', 'Incomes'], ['transfer', 'Transfers'], ['payment', 'Payments']];
+
+  const state = {
+    data: null, error: '', loadedAt: 0, view: 'overview',
+    theme: 'system', currency: '', others: false,
+    period: { mode: 'month', month: '', from: '', to: '' },
+    tx: newFilter(),
+    allBills: {},
+  };
+
+  function newFilter() {
+    return { search: '', type: '', places: new Set(), categories: new Set(), tags: new Set(), bill: null, sort: 'date', dir: -1, shown: PAGE };
+  }
+
+  // --- Small tools -----------------------------------------------------
+
+  const $ = (id) => document.getElementById(id);
+
+  function add(parent, kids) {
+    for (const kid of kids.flat(Infinity)) {
+      if (kid == null || kid === false || kid === '') continue;
+      parent.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    }
+    return parent;
+  }
+
+  function attrs(el, values) {
+    for (const [key, value] of Object.entries(values || {})) {
+      if (value == null || value === false) continue;
+      if (key === 'class') el.setAttribute('class', value);
+      else if (key === 'style') for (const [name, v] of Object.entries(value)) el.style.setProperty(name, v);
+      else if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+      else if (key === 'checked' || key === 'value' || key === 'open') el[key] = value;
+      else el.setAttribute(key, value === true ? '' : value);
+    }
+    return el;
+  }
+
+  const h = (tag, values, ...kids) => add(attrs(document.createElement(tag), values), kids);
+  const s = (tag, values, ...kids) => add(attrs(document.createElementNS(SVG, tag), values), kids);
+
+  function replace(el, ...kids) {
+    el.replaceChildren();
+    return add(el, kids);
+  }
+
+  function remember() {
+    try {
+      localStorage.setItem('finux', JSON.stringify({ theme: state.theme, currency: state.currency, others: state.others }));
+    } catch { /* The page works without the storage. */ }
+  }
+
+  function recall() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('finux') || '{}');
+      if (['system', 'light', 'dark'].includes(saved.theme)) state.theme = saved.theme;
+      if (typeof saved.currency === 'string') state.currency = saved.currency;
+      state.others = saved.others === true;
+    } catch { /* Start with the defaults. */ }
+  }
+
+  // --- Dates -----------------------------------------------------------
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const asDate = (iso) => new Date(iso + 'T00:00:00Z');
+  const asISO = (date) => date.toISOString().slice(0, 10);
+  const addDays = (iso, n) => { const d = asDate(iso); d.setUTCDate(d.getUTCDate() + n); return asISO(d); };
+  const addMonths = (month, n) => { const d = asDate(month + '-01'); d.setUTCMonth(d.getUTCMonth() + n); return asISO(d).slice(0, 7); };
+  const lastDay = (month) => asISO(new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)));
+  const daysBetween = (a, b) => Math.round((asDate(b) - asDate(a)) / 864e5);
+  const dm = (iso) => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '';
+  const dmy = (iso) => iso ? dm(iso) + '/' + iso.slice(0, 4) : '';
+  const words = (options) => new Intl.DateTimeFormat('en', { timeZone: 'UTC', ...options });
+  const monthLong = (month) => words({ month: 'long', year: 'numeric' }).format(asDate(month + '-01'));
+  const monthShort = (month) => words({ month: 'short' }).format(asDate(month + '-01'));
+  const dayLong = (iso) => words({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(asDate(iso));
+  const bill = (period) => period ? period.slice(5, 7) + '/' + period.slice(0, 4) : '';
+  const plural = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's');
+
+  // period returns the dates in view, and the dates before them that
+  // the numbers compare with.
+  function period() {
+    const p = state.period, today = state.data.today;
+    if (p.mode === 'range' && p.from && p.to && p.from <= p.to) {
+      const days = daysBetween(p.from, p.to) + 1;
+      return {
+        from: p.from, to: p.to, upTo: p.to, label: dmy(p.from) + ' to ' + dmy(p.to),
+        before: { from: addDays(p.from, -days), to: addDays(p.from, -1), label: 'vs the ' + plural(days, 'day') + ' before' },
+      };
+    }
+    const month = p.month, previous = addMonths(month, -1);
+    const result = {
+      from: month + '-01', to: lastDay(month), upTo: lastDay(month), label: monthLong(month), month,
+      before: { from: previous + '-01', to: lastDay(previous), label: 'vs ' + monthShort(previous) },
+    };
+    if (month === today.slice(0, 7)) {
+      // A month in progress compares with the same days of the month before.
+      const day = Math.min(+today.slice(8), +result.before.to.slice(8));
+      result.upTo = today;
+      result.before.to = previous + '-' + pad(day);
+      result.before.label = 'vs 1-' + day + ' ' + monthShort(previous);
+    }
+    return result;
+  }
+
+  // --- Money -----------------------------------------------------------
+
+  function money(minor, code, plus) {
+    const layout = state.data.currencies.find((c) => c.code === code);
+    if (!layout) return minor + ' ' + code;
+    const digits = String(Math.abs(Math.round(minor))).padStart(layout.decimals + 1, '0');
+    const whole = digits.slice(0, digits.length - layout.decimals).replace(/\B(?=(\d{3})+(?!\d))/g, layout.thousands);
+    const fraction = layout.decimals ? layout.decimal + digits.slice(-layout.decimals) : '';
+    const sign = minor < 0 ? '-' : plus && minor > 0 ? '+' : '';
+    return sign + layout.symbol + (layout.spaced ? ' ' : '') + whole + fraction;
+  }
+
+  // short writes an amount for an axis: 1.5k, 2M.
+  function short(minor, code) {
+    const layout = state.data.currencies.find((c) => c.code === code);
+    const units = minor / 10 ** (layout ? layout.decimals : 2);
+    if (units >= 1e6) return +(units / 1e6).toFixed(1) + 'M';
+    if (units >= 1e3) return +(units / 1e3).toFixed(1) + 'k';
+    return String(+units.toPrecision(3));
+  }
+
+  // --- Data ------------------------------------------------------------
+
+  // places maps the code of an account or a credit card to its record.
+  function places() {
+    const map = new Map();
+    for (const a of state.data.accounts) map.set(a.code, { ...a, card: false });
+    for (const c of state.data.credit_cards) map.set(c.code, { ...c, card: true });
+    return map;
+  }
+
+  const colorOf = (name) => (state.data.colors.find((c) => c.key === name) || {}).hex || '';
+  const placeOf = (t) => (t.credit_card && !t.account ? t.credit_card : t.account) || t.credit_card || '';
+  const ownerOf = (t, map) => (map.get(placeOf(t)) || {}).owner || '';
+  const categoryName = (code) => (state.data.categories.find((c) => c.code === code) || {}).name || code;
+
+  function currencies() {
+    const used = new Set();
+    for (const a of state.data.accounts) used.add(a.currency);
+    for (const c of state.data.credit_cards) used.add(c.currency);
+    return state.data.currencies.map((c) => c.code).filter((code) => used.has(code));
+  }
+
+  // flows adds the incomes and the expenses of transactions. A transfer
+  // and a payment of a bill do not count: the money stays with the user.
+  function flows(list) {
+    const result = { income: 0, expenses: 0, categories: new Map() };
+    for (const t of list) {
+      if (t.type === 'income') result.income += t.amount.minor;
+      else if (t.type === 'expense') {
+        result.expenses -= t.amount.minor;
+        result.categories.set(t.category, (result.categories.get(t.category) || 0) - t.amount.minor);
+      }
+    }
+    return result;
+  }
+
+  function change(now, before, label) {
+    if (!before || before <= 0) return '';
+    const percent = Math.round(((now - before) / before) * 100);
+    if (percent === 0) return 'the same ' + label.replace('vs', 'as');
+    return (percent > 0 ? '▲ ' : '▼ ') + Math.min(Math.abs(percent), 999) + '% ' + label;
+  }
+
+  async function load() {
+    try {
+      const response = await fetch('api/data' + (state.others ? '?include_others=1' : ''), { cache: 'no-store' });
+      if (!response.ok) throw new Error((await response.text()).trim() || 'status ' + response.status);
+      state.data = await response.json();
+      state.error = '';
+      state.loadedAt = Date.now();
+      const codes = currencies();
+      if (!codes.includes(state.currency)) {
+        // Start on the currency with the most accounts, as the dashboard
+        // of the terminal does.
+        const count = {};
+        for (const a of state.data.accounts) if (!a.owner) count[a.currency] = (count[a.currency] || 0) + 1;
+        state.currency = (state.data.accounts.find((a) => !a.owner) || {}).currency || codes[0] || 'USD';
+        for (const a of state.data.accounts) if (count[a.currency] > (count[state.currency] || 0)) state.currency = a.currency;
+      }
+      if (!state.period.month) state.period.month = state.data.today.slice(0, 7);
+    } catch (error) {
+      state.error = 'Finux gave no data: ' + error.message + '. Make sure that the daemon runs: finux daemon status.';
+    }
+    render();
+  }
+
+  // --- Pieces ----------------------------------------------------------
+
+  const chip = (code, color) => h('span', { class: 'chip' }, color !== undefined && h('span', { class: 'dot', style: color ? { background: color } : null }), code);
+  const pill = (text, level) => h('span', { class: 'pill ' + (level || '') }, text);
+  const amount = (minor, code, plus) => h('span', { class: 'amount' + (plus && minor > 0 ? ' pos' : '') }, money(minor, code, plus));
+
+  function meter(percent, level) {
+    const width = Math.max(0, Math.min(100, percent));
+    return h('div', { class: 'meter ' + (level || ''), role: 'img', 'aria-label': percent + '%' }, h('span', { style: { width: width + '%' } }));
+  }
+
+  function panel(title, note, ...body) {
+    return h('section', { class: 'panel' }, h('h3', null, title, note && h('small', null, note)), h('div', { class: 'body' }, body));
+  }
+
+  function band(title, note, ...body) {
+    return h('section', { class: 'band' }, h('div', { class: 'band-head' }, h('h2', null, title), note && h('span', { class: 'note' }, note)), body);
+  }
+
+  function tile(label, value, sub, negative) {
+    return h('div', { class: 'tile' }, h('div', { class: 'label' }, label), h('div', { class: 'value' + (negative ? ' neg' : '') }, value), h('div', { class: 'sub' }, sub || ' '));
+  }
+
+  function segments(options, current, choose) {
+    return h('div', { class: 'seg', role: 'group' }, options.map(([value, label]) =>
+      h('button', { type: 'button', 'aria-pressed': String(value === current), onclick: () => choose(value) }, label)));
+  }
+
+  // pick is a menu of check boxes for a set of values.
+  function pick(id, label, options, chosen, changed) {
+    const summary = h('summary');
+    const title = () => { replace(summary, label, chosen.size ? ' · ' + chosen.size : ''); menu.dataset.on = chosen.size ? '1' : ''; };
+    const menu = h('details', { class: 'pick', id }, summary, h('div', { class: 'menu' },
+      options.length === 0 && h('div', { class: 'none' }, 'Nothing to choose'),
+      options.map((option) => h('label', null,
+        h('input', {
+          type: 'checkbox', checked: chosen.has(option.value),
+          onchange: (event) => { event.target.checked ? chosen.add(option.value) : chosen.delete(option.value); title(); changed(); },
+        }),
+        option.color !== undefined && h('span', { class: 'dot', style: option.color ? { background: option.color } : null }),
+        h('span', { class: 'name' }, option.label)))));
+    title();
+    return menu;
+  }
+
+  function showTip(event, title, value) {
+    const tip = replace($('tip'), h('b', null, value), title);
+    tip.hidden = false;
+    const box = tip.getBoundingClientRect();
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - box.width - 8, event.clientX - box.width / 2)) + 'px';
+    tip.style.top = Math.max(8, event.clientY - box.height - 14) + 'px';
+  }
+
+  const hideTip = () => { $('tip').hidden = true; };
+
+  // --- Header ----------------------------------------------------------
+
+  function setTheme() {
+    if (state.theme === 'system') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', state.theme);
+    $('theme').textContent = 'Theme: ' + state.theme;
+  }
+
+  function go(view) {
+    if (location.hash === '#' + view) render();
+    else location.hash = view;
+  }
+
+  function renderBar() {
+    const p = state.period, timed = state.view === 'overview' || state.view === 'transactions';
+    const step = (n) => { p.month = addMonths(p.month, n); render(); };
+    const today = state.data.today;
+    replace($('bar'),
+      timed && p.mode === 'month' && h('div', { class: 'stepper' },
+        h('button', { type: 'button', class: 'btn', 'aria-label': 'The month before', onclick: () => step(-1) }, '‹'),
+        h('span', { class: 'label' }, monthLong(p.month)),
+        h('button', { type: 'button', class: 'btn', 'aria-label': 'The next month', onclick: () => step(1) }, '›'),
+        p.month !== today.slice(0, 7) && h('button', { type: 'button', class: 'ghost', onclick: () => { p.month = today.slice(0, 7); render(); } }, 'Today')),
+      timed && p.mode === 'range' && h('div', { class: 'field' },
+        h('input', { type: 'date', id: 'from', 'aria-label': 'From', value: p.from, onchange: (e) => { p.from = e.target.value; render(); } }),
+        'to',
+        h('input', { type: 'date', id: 'to', 'aria-label': 'To', value: p.to, onchange: (e) => { p.to = e.target.value; render(); } })),
+      timed && segments([['month', 'Month'], ['range', 'Dates']], p.mode, (mode) => {
+        if (mode === 'range' && !p.from) { p.from = p.month + '-01'; p.to = lastDay(p.month); }
+        p.mode = mode;
+        render();
+      }),
+      h('span', { class: 'grow' }),
+      h('label', { class: 'check', title: 'Show the accounts, the credit cards and the transactions of other persons' },
+        h('input', { type: 'checkbox', id: 'others', checked: state.others, onchange: (e) => { state.others = e.target.checked; remember(); load(); } }),
+        'Other persons'),
+      currencies().length > 1 && segments(currencies().map((code) => [code, code]), state.currency, (code) => {
+        state.currency = code;
+        state.tx.places.clear();
+        remember();
+        render();
+      }));
+  }
+
+  // --- Overview --------------------------------------------------------
+
+  // buckets divides the dates in view for the chart: one bar for each
+  // day, or for each month when the days are too many.
+  function buckets(p) {
+    const list = [];
+    if (daysBetween(p.from, p.to) < 62) {
+      for (let day = p.from; day <= p.to; day = addDays(day, 1)) {
+        const number = +day.slice(8);
+        list.push({ from: day, to: day, label: String(number), tick: number === 1 || number % 5 === 0, title: dayLong(day) });
+      }
+      return { list, unit: 'day' };
+    }
+    for (let month = p.from.slice(0, 7); month <= p.to.slice(0, 7); month = addMonths(month, 1)) {
+      const from = month + '-01' < p.from ? p.from : month + '-01', to = lastDay(month) > p.to ? p.to : lastDay(month);
+      list.push({ from, to, label: monthShort(month), tick: true, title: monthLong(month) });
+    }
+    return { list, unit: 'month' };
+  }
+
+  function niceTop(value) {
+    if (value <= 0) return 1;
+    const power = 10 ** Math.floor(Math.log10(value));
+    for (const step of [1, 1.5, 2, 3, 4, 5, 6, 8, 10]) if (step * power >= value) return step * power;
+    return 10 * power;
+  }
+
+  function chart(box, expenses, p) {
+    const { list, unit } = buckets(p), code = state.currency, today = state.data.today;
+    for (const b of list) b.value = 0;
+    for (const t of expenses) {
+      const b = list.find((b) => t.date >= b.from && t.date <= b.to);
+      if (b) b.value -= t.amount.minor;
+    }
+    const passed = list.filter((b) => b.from <= today);
+    const total = list.reduce((sum, b) => sum + Math.max(b.value, 0), 0);
+    if (total <= 0) return { node: h('p', { class: 'empty' }, 'No expenses in these dates.'), unit, note: '' };
+    const average = total / Math.max(passed.length, 1);
+    const top = niceTop(Math.max(...list.map((b) => b.value)));
+    const W = Math.max(box.clientWidth || 640, 280), H = 232, left = 44, right = 6, up = 14, down = 22;
+    const inner = W - left - right, tall = H - up - down, slot = inner / list.length;
+    const wide = Math.max(2, Math.min(slot - 2, 26));
+    const y = (value) => up + tall - (Math.max(value, 0) / top) * tall;
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Expenses of each ' + unit + ', ' + p.label });
+    for (const line of [0, top / 2, top]) {
+      svg.append(s('line', { class: 'gridline', x1: left, x2: W - right, y1: y(line), y2: y(line) }),
+        s('text', { x: left - 6, y: y(line) + 4, 'text-anchor': 'end' }, short(line, code)));
+    }
+    list.forEach((b, i) => {
+      const x = left + i * slot + (slot - wide) / 2, base = up + tall, peak = b.value > 0 ? Math.min(y(b.value), base - 2) : base;
+      const round = Math.min(4, wide / 2, base - peak);
+      const mark = s('path', {
+        class: 'mark',
+        d: b.value > 0 ? `M${x},${base}V${peak + round}Q${x},${peak} ${x + round},${peak}H${x + wide - round}Q${x + wide},${peak} ${x + wide},${peak + round}V${base}Z` : '',
+      });
+      const hit = s('rect', {
+        class: 'hit', x: left + i * slot, y: up, width: slot, height: tall, tabindex: b.value > 0 ? 0 : null,
+        'aria-label': b.title + ': ' + money(b.value, code),
+        onpointermove: (event) => showTip(event, b.title, money(b.value, code)),
+        onpointerleave: hideTip,
+        onclick: () => drill({ from: b.from, to: b.to, type: 'expense' }),
+        onkeydown: (event) => { if (event.key === 'Enter') drill({ from: b.from, to: b.to, type: 'expense' }); },
+      });
+      svg.append(hit, mark);
+      if (b.tick && (unit === 'day' || list.length <= 14 || i % Math.ceil(list.length / 12) === 0)) {
+        svg.append(s('text', { x: left + i * slot + slot / 2, y: H - 6, 'text-anchor': 'middle' }, b.label));
+      }
+    });
+    if (average < top) {
+      svg.append(s('line', { class: 'avg', x1: left, x2: W - right, y1: y(average), y2: y(average) }),
+        s('text', { class: 'avg-label', x: W - right, y: y(average) - 5, 'text-anchor': 'end' }, 'average'));
+    }
+    const most = list.reduce((a, b) => (b.value > a.value ? b : a));
+    return { node: svg, unit, note: 'average ' + money(Math.round(average), code) + ' a ' + unit + ' · most ' + money(most.value, code) + ' on ' + (unit === 'day' ? dm(most.from) : most.label) };
+  }
+
+  // drill opens the transactions with some filters.
+  function drill(filter) {
+    state.tx = newFilter();
+    if (filter.type) state.tx.type = filter.type;
+    if (filter.category) state.tx.categories.add(filter.category);
+    if (filter.place) state.tx.places.add(filter.place);
+    if (filter.bill) state.tx.bill = filter.bill;
+    if (filter.from) Object.assign(state.period, { mode: 'range', from: filter.from, to: filter.to });
+    hideTip();
+    go('transactions');
+  }
+
+  function dueRow(due) {
+    const level = due.status === 'overdue' ? 'crit' : due.status === 'today' ? 'warn' : '';
+    return h('li', { class: due.owner ? 'other' : '' },
+      h('span', { class: 'date' }, dm(due.date)),
+      chip(due.code),
+      h('span', { class: 'main' }, due.title, due.owner && ' (' + due.owner + ')', due.on_card && h('span', { class: 'faint' }, ' · on a card')),
+      level && pill(due.status === 'overdue' ? 'Late' : 'Today', level),
+      amount(due.amount.minor, due.currency, true));
+  }
+
+  function attention(code, dues) {
+    const d = state.data, items = [];
+    const late = dues.filter((due) => due.status === 'overdue' && due.amount.minor < 0);
+    if (late.length) items.push([pill('Late', 'crit'), plural(late.length, 'payment') + ' late', money(-late.reduce((sum, due) => sum + due.amount.minor, 0), code)]);
+    for (const a of d.accounts) if (a.currency === code && a.balance.minor < 0) items.push([pill('Below zero', 'crit'), a.name, a.balance.formatted]);
+    for (const b of d.budgets) {
+      if (b.currency !== code || !b.current || b.current.level === 'ok' || b.status === 'ended') continue;
+      const over = b.current.level === 'over';
+      items.push([pill(over ? 'Over' : 'Near', over ? 'crit' : 'warn'), 'Budget ' + b.title,
+        over ? b.current.over.formatted + ' over' : b.current.percent + '% · ' + b.current.remaining.formatted + ' left']);
+    }
+    for (const c of d.credit_cards) {
+      const percent = c.limit.minor > 0 ? Math.round((c.used.minor / c.limit.minor) * 100) : 0;
+      if (c.currency === code && percent >= 70) items.push([pill('Limit', percent >= 90 ? 'crit' : 'warn'), c.name + (c.owner ? ' (' + c.owner + ')' : ''), percent + '% of the limit in use']);
+    }
+    for (const n of d.notes) if (n.status === 'due') items.push([pill('Note', 'warn'), n.title, 'since ' + dm(n.remind_on)]);
+    if (!items.length) return h('p', { class: 'empty' }, 'Nothing needs your attention today.');
+    return h('ul', { class: 'rows' }, items.map(([mark, text, fact]) => h('li', null, mark, h('span', { class: 'main' }, text), h('span', { class: 'muted' }, fact))));
+  }
+
+  function overview() {
+    const d = state.data, code = state.currency, p = period(), map = places();
+    const mine = d.transactions.filter((t) => t.currency === code && !ownerOf(t, map));
+    const within = (from, to) => mine.filter((t) => t.date >= from && t.date <= to);
+    const inView = within(p.from, p.to), now = flows(inView), sofar = flows(within(p.from, p.upTo)), before = flows(within(p.before.from, p.before.to));
+    const net = now.income - now.expenses;
+    const saved = now.income > 0 && net >= 0 ? Math.round((net / now.income) * 100) + '% of the income saved' : net < 0 ? 'more spent than received' : '';
+
+    const chartBox = h('div', { class: 'chart' });
+    const chartPanel = h('section', { class: 'panel' });
+    const draw = () => {
+      const made = chart(chartBox, inView.filter((t) => t.type === 'expense'), p);
+      replace(chartBox, made.node);
+      replace(chartPanel, h('h3', null, 'Expenses of each ' + made.unit, h('small', null, made.note)), h('div', { class: 'body' }, chartBox));
+    };
+    draw();
+    state.redraw = draw;
+
+    const ranked = [...now.categories].sort((a, b) => b[1] - a[1]);
+    const shown = ranked.slice(0, 7), rest = ranked.slice(7), most = shown.length ? shown[0][1] : 1;
+    const categories = shown.map(([category, value]) => h('button', { type: 'button', class: 'cat', title: 'Show these transactions', onclick: () => drill({ category, type: 'expense' }) },
+      h('span', { class: 'name' }, categoryName(category)),
+      h('span', { class: 'num' }, money(value, code)),
+      h('span', { class: 'line' },
+        h('span', { class: 'bar-track' }, h('span', { style: { width: Math.max(1, (value / most) * 100) + '%' } })),
+        h('span', { class: 'num' }, Math.round((value / Math.max(now.expenses, 1)) * 100) + '%'),
+        h('span', null, change(sofar.categories.get(category) || 0, before.categories.get(category) || 0, '').trim()))));
+    if (rest.length) {
+      categories.push(h('div', { class: 'cat' }, h('span', { class: 'name muted' }, plural(rest.length, 'more category').replace('categorys', 'categories')),
+        h('span', { class: 'num' }, money(rest.reduce((sum, [, value]) => sum + value, 0), code))));
+    }
+
+    const accounts = d.accounts.filter((a) => a.currency === code);
+    const own = accounts.filter((a) => !a.owner);
+    const balance = own.reduce((sum, a) => sum + a.balance.minor, 0);
+    const dues = d.dues.filter((due) => due.currency === code);
+    const counted = dues.filter((due) => !due.owner);
+    const leaving = counted.filter((due) => due.amount.minor < 0 && !due.on_card);
+    // The numbers on top count what is due until the month ends. The
+    // list can also have a bill that is due after it.
+    const total = (list) => -list.reduce((sum, due) => sum + due.amount.minor, 0);
+    const toPay = total(leaving.filter((due) => due.date <= d.month_end)), listed = total(leaving);
+    const toReceive = counted.filter((due) => due.amount.minor > 0).reduce((sum, due) => sum + due.amount.minor, 0);
+    const late = leaving.filter((due) => due.status === 'overdue').length;
+    const next = leaving.find((due) => due.status !== 'overdue');
+    const free = balance - toPay, left = daysBetween(d.today, d.month_end) + 1;
+    const others = d.accounts.filter((a) => a.currency !== code);
+
+    return [
+      band(p.label, 'Incomes and expenses. Transfers and payments of bills do not count.',
+        h('div', { class: 'panel strip' },
+          tile('Income', money(now.income, code), change(sofar.income, before.income, p.before.label)),
+          tile('Expenses', money(now.expenses, code), change(sofar.expenses, before.expenses, p.before.label)),
+          tile('Net', money(net, code, true), saved, net < 0)),
+        h('div', { class: 'grid chart-row' },
+          chartPanel,
+          panel('Top expenses', ranked.length ? plural(ranked.length, 'category').replace('categorys', 'categories') : '', categories.length ? categories : h('p', { class: 'empty' }, 'No expenses in these dates.')))),
+      band('Today', dayLong(d.today) + ' · the same for all dates',
+        h('div', { class: 'panel strip' },
+          tile('Balance', money(balance, code), plural(own.length, 'account'), balance < 0),
+          tile('To pay until ' + dm(d.month_end), money(toPay, code), late ? plural(late, 'payment') + ' late' : next ? 'next on ' + dm(next.date) : 'nothing waits'),
+          tile('Free until the month ends', money(free, code),
+            free < 0 ? 'the balance does not cover the bills' : left <= 1 ? 'the last day of the month' : money(Math.floor(free / left), code) + ' a day · ' + left + ' days left', free < 0)),
+        h('div', { class: 'grid cols-3' },
+          panel('To pay and to receive', '', dues.length ? h('ul', { class: 'rows' },
+            dues.map(dueRow),
+            listed > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'To pay from the accounts'), amount(-listed, code)),
+            toReceive > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'To receive'), amount(toReceive, code, true))) : h('p', { class: 'empty' }, 'Nothing waits for a payment.')),
+          panel('Accounts', others.length ? plural(others.length, 'more account') + ' in other currencies' : '', accounts.length ? h('ul', { class: 'rows' },
+            accounts.map((a) => h('li', { class: a.owner ? 'other' : '' }, chip(a.code, colorOf(a.color)), h('span', { class: 'main' }, a.name, a.owner && ' (' + a.owner + ')'), amount(a.balance.minor, code))),
+            own.length > 1 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'Total ' + code), amount(balance, code))) : h('p', { class: 'empty' }, 'No accounts in ' + code + '.')),
+          panel('Needs attention', '', attention(code, counted)))),
+    ];
+  }
+
+  // --- Transactions ----------------------------------------------------
+
+  function matches(t, map, p) {
+    const f = state.tx;
+    if (t.currency !== state.currency) return false;
+    if (f.bill) {
+      if (t.credit_card !== f.bill.card || t.bill !== f.bill.period) return false;
+    } else if (t.date < p.from || t.date > p.to) return false;
+    if (f.type && t.type !== f.type) return false;
+    if (f.places.size && !f.places.has(t.account) && !f.places.has(t.credit_card)) return false;
+    if (f.categories.size && !f.categories.has(t.category)) return false;
+    if (f.tags.size && !t.tags.some((tag) => f.tags.has(tag))) return false;
+    if (f.search) {
+      const text = (t.title + ' ' + t.description + ' ' + t.tags.join(' ')).toLowerCase();
+      if (!f.search.toLowerCase().split(/\s+/).every((word) => text.includes(word))) return false;
+    }
+    return true;
+  }
+
+  const SORTS = {
+    date: (t) => t.date, title: (t) => t.title.toLowerCase(), category: (t) => categoryName(t.category).toLowerCase(),
+    place: (t) => placeOf(t), amount: (t) => t.amount.minor,
+  };
+
+  function results(target) {
+    const d = state.data, f = state.tx, code = state.currency, map = places(), p = period();
+    const list = d.transactions.filter((t) => matches(t, map, p));
+    const key = SORTS[f.sort];
+    list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : b.id - a.id) * f.dir || b.id - a.id);
+    const sums = flows(list);
+
+    const active = [];
+    const drop = (label, clear) => active.push(h('span', { class: 'chip' }, label, h('button', { type: 'button', 'aria-label': 'Remove the filter ' + label, onclick: () => { clear(); render(); } }, '×')));
+    if (f.bill) drop('Bill ' + bill(f.bill.period) + ' of ' + f.bill.card, () => { f.bill = null; });
+    for (const place of f.places) drop(place, () => f.places.delete(place));
+    for (const category of f.categories) drop(categoryName(category), () => f.categories.delete(category));
+    for (const tag of f.tags) drop(tag, () => f.tags.delete(tag));
+    if (f.type) drop(TYPES.find(([value]) => value === f.type)[1], () => { f.type = ''; });
+    if (f.search) drop('"' + f.search + '"', () => { f.search = ''; });
+    if (active.length) active.push(h('button', { type: 'button', class: 'link', onclick: () => { state.tx = newFilter(); render(); } }, 'Clear the filters'));
+
+    const head = (label, sort, kind) => h('th', { class: kind || '', 'aria-sort': f.sort === sort ? (f.dir > 0 ? 'ascending' : 'descending') : null },
+      h('button', { type: 'button', onclick: () => { f.dir = f.sort === sort ? -f.dir : sort === 'date' || sort === 'amount' ? -1 : 1; f.sort = sort; results(target); } },
+        label, f.sort === sort ? (f.dir > 0 ? ' ↑' : ' ↓') : ''));
+
+    const row = (t) => {
+      const place = map.get(placeOf(t)) || { code: placeOf(t) };
+      const marks = [
+        t.installments > 0 && 'part ' + t.installment + ' of ' + t.installments,
+        t.schedule && 'schedule ' + t.schedule,
+        t.bill && 'bill ' + bill(t.bill),
+        t.virtual && 'virtual card',
+        t.off_limit && 'outside the limit',
+        t.goal && 'goal ' + t.goal,
+        t.timing === 'late' && plural(t.days_late, 'day') + ' late',
+        t.status === 'pending' && 'pending',
+        place.owner,
+      ].filter(Boolean);
+      return h('tr', { class: t.status === 'pending' ? 'pending' : '' },
+        h('td', { class: 'date' }, dmy(t.date)),
+        h('td', null, h('div', { class: 'title' }, t.title),
+          (t.description || marks.length || t.tags.length) ? h('div', { class: 'sub' }, t.description && h('span', null, t.description), marks.map((mark) => h('span', null, mark)), t.tags.map((tag) => h('span', { class: 'tag' }, tag))) : null),
+        h('td', { class: 'hide-s' }, t.type === 'transfer' ? 'Transfer' : t.type === 'payment' ? 'Payment of a bill' : categoryName(t.category)),
+        h('td', null, chip(place.code, colorOf(place.color)),
+          t.other_account && h('span', { class: 'faint' }, t.amount.minor < 0 ? ' → ' : ' ← ', t.other_account),
+          t.type === 'payment' && t.credit_card && h('span', { class: 'faint' }, ' → ', t.credit_card)),
+        h('td', { class: 'amount r' + (t.type === 'income' ? ' pos' : t.type === 'expense' ? '' : ' muted') }, money(t.amount.minor, code, t.type === 'income')));
+    };
+
+    replace(target,
+      active.length > 0 && h('div', { class: 'active' }, active),
+      h('section', { class: 'panel' },
+        h('div', { class: 'summary' },
+          h('span', { class: 'count' }, plural(list.length, 'transaction'), f.bill ? '' : ' · ' + p.label),
+          h('span', { class: 'muted' }, 'Income ', h('span', { class: 'num' }, money(sums.income, code))),
+          h('span', { class: 'muted' }, 'Expenses ', h('span', { class: 'num' }, money(sums.expenses, code))),
+          h('span', { class: 'muted' }, 'Net ', h('span', { class: 'num' }, money(sums.income - sums.expenses, code, true)))),
+        list.length === 0 ? h('div', { class: 'body' }, h('p', { class: 'empty' }, 'No transactions with these filters. Change the dates or remove a filter.')) : h('div', { class: 'scroll' },
+          h('table', null,
+            h('thead', null, h('tr', null, head('Date', 'date'), head('Title', 'title'), head('Category', 'category', 'hide-s'), head('Account', 'place'), head('Amount', 'amount', 'r'))),
+            h('tbody', null, list.slice(0, f.shown).map(row)))),
+        list.length > f.shown && h('div', { class: 'more' },
+          h('button', { type: 'button', class: 'btn', onclick: () => { f.shown += PAGE; results(target); } }, 'Show ' + Math.min(PAGE, list.length - f.shown) + ' more of ' + list.length))));
+  }
+
+  function transactions() {
+    const d = state.data, f = state.tx, code = state.currency;
+    const target = h('div', { class: 'band' });
+    const again = () => { f.shown = PAGE; results(target); };
+    const placeOptions = [...d.accounts, ...d.credit_cards].filter((x) => x.currency === code)
+      .map((x) => ({ value: x.code, label: x.code + ' · ' + x.name + (x.owner ? ' (' + x.owner + ')' : ''), color: colorOf(x.color) }));
+    const categoryOptions = d.categories.map((c) => ({ value: c.code, label: c.name }));
+    const tags = [...new Set(d.transactions.flatMap((t) => t.tags))].sort().map((tag) => ({ value: tag, label: tag }));
+    results(target);
+    return [
+      h('div', { class: 'filters' },
+        h('input', { type: 'search', id: 'search', placeholder: 'Search a title, a note or a tag', 'aria-label': 'Search', value: f.search, oninput: (e) => { f.search = e.target.value.trim(); again(); } }),
+        segments(TYPES, f.type, (type) => { f.type = type; render(); }),
+        pick('pick-places', 'Accounts and cards', placeOptions, f.places, again),
+        pick('pick-categories', 'Categories', categoryOptions, f.categories, again),
+        pick('pick-tags', 'Tags', tags, f.tags, again)),
+      target,
+    ];
+  }
+
+  // --- Cards -----------------------------------------------------------
+
+  const BILL_LEVELS = { late: 'crit', closed: 'warn', paid: 'good' };
+
+  function cards() {
+    const d = state.data, code = state.currency;
+    const list = d.credit_cards.filter((c) => c.currency === code);
+    if (!list.length) return h('p', { class: 'empty' }, 'No credit cards in ' + code + '. Add one with: finux cc add');
+    return list.map((c) => {
+      const percent = c.limit.minor > 0 ? Math.round((c.used.minor / c.limit.minor) * 100) : 0;
+      const level = percent >= 90 ? 'crit' : percent >= 70 ? 'warn' : '';
+      // The bills with a value, the newest first. A bill after the
+      // current one has the parts of purchases in installments.
+      const bills = c.bills.filter((b) => b.total.minor !== 0 || b.status === 'paid' || b.period === c.current_bill).reverse();
+      const all = state.allBills[c.code], shown = all ? bills : bills.filter((b) => b.status !== 'paid' || b.period >= addMonths(c.current_bill, -3));
+      return h('section', { class: 'panel' },
+        h('div', { class: 'card-head' },
+          h('span', { class: 'dot', style: { background: colorOf(c.color) || null, width: '12px', height: '12px' } }),
+          h('h3', null, c.name, c.owner && ' (' + c.owner + ')'), chip(c.code),
+          level && pill(percent >= 90 ? 'Near the limit' : 'High use', level),
+          h('span', { class: 'facts' }, 'closes on day ' + c.closing_day + ' · due on day ' + c.due_day)),
+        h('div', { class: 'limit' },
+          meter(percent, level),
+          h('div', { class: 'line' },
+            h('span', null, 'In use ', h('b', null, c.used.formatted), ' (' + percent + '%)'),
+            h('span', null, 'Available ', h('b', null, c.available.formatted)),
+            h('span', null, 'Limit ', h('b', null, c.limit.formatted)),
+            c.off_limit.minor !== 0 && h('span', null, 'Outside the limit, in the bills to come ', h('b', null, c.off_limit.formatted)))),
+        shown.length === 0 ? h('div', { class: 'body' }, h('p', { class: 'empty' }, 'No bills yet.')) : h('div', { class: 'scroll' }, h('table', null,
+          h('thead', null, h('tr', null, h('th', null, 'Bill'), h('th', null, 'Status'), h('th', { class: 'hide-s' }, 'Closes'), h('th', null, 'Due'), h('th', { class: 'r' }, 'Total'), h('th', { class: 'r hide-s' }, 'Paid'), h('th', null, ''))),
+          h('tbody', null, shown.map((b) => h('tr', null,
+            h('td', { class: 'date' }, bill(b.period), b.period === c.current_bill && h('span', { class: 'faint' }, ' current')),
+            h('td', null, pill(b.period > c.current_bill ? 'To come' : b.status[0].toUpperCase() + b.status.slice(1), b.period > c.current_bill ? '' : BILL_LEVELS[b.status])),
+            h('td', { class: 'date hide-s' }, dmy(b.closes_on)),
+            h('td', { class: 'date' }, dmy(b.due_on)),
+            h('td', { class: 'amount r' }, b.total.formatted),
+            h('td', { class: 'amount r hide-s' }, b.paid ? b.paid.formatted + (b.remaining && b.remaining.minor > 0 ? ' · ' + b.remaining.formatted + ' left' : '') : ''),
+            h('td', { class: 'r' }, h('button', { type: 'button', class: 'link', onclick: () => drill({ bill: { card: c.code, period: b.period } }) }, 'Transactions'))))))),
+        shown.length < bills.length && h('div', { class: 'more' }, h('button', { type: 'button', class: 'btn', onclick: () => { state.allBills[c.code] = true; render(); } }, 'Show all ' + bills.length + ' bills')));
+    });
+  }
+
+  // --- Plans -----------------------------------------------------------
+
+  const LEVELS = { over: 'crit', near: 'warn', ok: 'good', overdue: 'crit', reached: 'good', due: 'warn' };
+  const label = (text) => text ? text[0].toUpperCase() + text.slice(1) : '';
+
+  function plans() {
+    const d = state.data, code = state.currency, map = places();
+    const order = { over: 0, near: 1, ok: 2 };
+    const budgets = d.budgets.filter((b) => b.currency === code).sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3));
+    const goals = d.goals.filter((g) => g.currency === code);
+    const schedules = d.schedules.filter((x) => x.currency === code).sort((a, b) => ((a.due[0] || a.next || '9') < (b.due[0] || b.next || '9') ? -1 : 1));
+    const notes = d.notes.slice().sort((a, b) => ((a.remind_on || '9') < (b.remind_on || '9') ? -1 : 1));
+
+    const budget = (b) => {
+      const u = b.current, names = b.categories.length ? b.categories.map(categoryName).join(', ') : 'all categories';
+      return h('div', { class: 'item' },
+        h('div', { class: 'head' }, h('span', { class: 'title' }, b.title), chip(b.code), pill(label(b.status), LEVELS[b.status])),
+        u && meter(u.percent, LEVELS[u.level] === 'good' ? '' : LEVELS[u.level]),
+        h('div', { class: 'facts' },
+          u && h('span', null, h('span', { class: 'num' }, u.spent.formatted), ' of ', h('span', { class: 'num' }, u.available.formatted), ' (' + u.percent + '%)'),
+          u && h('span', null, u.over.minor > 0 ? u.over.formatted + ' over' : u.remaining.formatted + ' left'),
+          u && h('span', null, dm(u.from) + ' to ' + dm(u.to)),
+          h('span', null, b.period + (b.rollover ? ' · with rollover' : '')),
+          h('span', null, names)));
+    };
+    const goal = (g) => h('div', { class: 'item' },
+      h('div', { class: 'head' }, h('span', { class: 'title' }, g.title), chip(g.code), pill(label(g.status), LEVELS[g.status])),
+      meter(g.percent, g.status === 'reached' ? 'good' : ''),
+      h('div', { class: 'facts' },
+        h('span', null, h('span', { class: 'num' }, g.progress.formatted), ' of ', h('span', { class: 'num' }, g.target.formatted), ' (' + g.percent + '%)'),
+        g.remaining.minor > 0 && h('span', null, g.remaining.formatted + ' to go'),
+        g.due_date && h('span', null, 'until ' + dmy(g.due_date)),
+        h('span', null, label(g.type) + ' · ' + plural(g.transactions, 'transaction'))),
+      g.description && h('div', { class: 'text' }, g.description));
+    const schedule = (x) => {
+      const place = map.get(x.account || x.credit_card) || {}, late = x.due.length > 0;
+      const value = x.type === 'income' ? Math.abs(x.value.minor) : -Math.abs(x.value.minor);
+      return h('tr', null,
+        h('td', { class: 'date' }, dmy(x.due[0] || x.next), late && h('div', { class: 'sub' }, pill(x.due.length > 1 ? x.due.length + ' wait' : 'Waits', x.due[0] < d.today ? 'crit' : 'warn'))),
+        h('td', null, h('div', { class: 'title' }, x.title), h('div', { class: 'sub' }, h('span', null, x.repeats), x.automatic && h('span', null, 'automatic'), x.times_left != null && h('span', null, plural(x.times_left, 'time') + ' left'), place.owner && h('span', null, place.owner))),
+        h('td', { class: 'hide-s' }, categoryName(x.category)),
+        h('td', null, x.account || x.credit_card ? chip(x.account || x.credit_card, colorOf(place.color)) : h('span', { class: 'faint' }, 'not decided')),
+        h('td', { class: 'amount r' + (value > 0 ? ' pos' : '') }, money(value, code, true)));
+    };
+    const note = (n) => h('div', { class: 'item' },
+      h('div', { class: 'head' }, h('span', { class: 'title' }, n.title), n.status === 'due' && pill('Due', 'warn'), n.remind_on && h('span', { class: 'muted num' }, dmy(n.remind_on))),
+      n.text && h('div', { class: 'text' }, n.text),
+      (n.tags.length || n.goal || n.budget || n.account || n.credit_card) ? h('div', { class: 'facts' },
+        [n.goal, n.budget, n.account, n.credit_card].filter(Boolean).map((linked) => chip(linked)), n.tags.map((tag) => h('span', { class: 'tag' }, tag))) : null);
+
+    return [
+      h('div', { class: 'grid cols-2' },
+        panel('Budgets', budgets.length ? plural(budgets.length, 'budget') + ' in ' + code : '', budgets.length ? budgets.map(budget) : h('p', { class: 'empty' }, 'No budgets in ' + code + '. Add one with: finux bg add')),
+        panel('Goals', goals.length ? plural(goals.length, 'goal') + ' in ' + code : '', goals.length ? goals.map(goal) : h('p', { class: 'empty' }, 'No goals in ' + code + '. Add one with: finux gl add'))),
+      h('section', { class: 'panel' }, h('h3', null, 'Scheduled transactions', h('small', null, 'bills to pay and incomes to receive')),
+        schedules.length ? h('div', { class: 'scroll' }, h('table', null,
+          h('thead', null, h('tr', null, h('th', null, 'Next date'), h('th', null, 'Title'), h('th', { class: 'hide-s' }, 'Category'), h('th', null, 'Account'), h('th', { class: 'r' }, 'Value'))),
+          h('tbody', null, schedules.map(schedule)))) : h('div', { class: 'body' }, h('p', { class: 'empty' }, 'No schedules in ' + code + '. Add one with: finux sc add'))),
+      panel('Notes', notes.length ? plural(notes.length, 'open note') : '', notes.length ? notes.map(note) : h('p', { class: 'empty' }, 'No open notes. Add one with: finux nt add')),
+    ];
+  }
+
+  // --- Page ------------------------------------------------------------
+
+  function render() {
+    for (const link of $('tabs').children) {
+      if (link.getAttribute('href') === '#' + state.view) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+    state.redraw = null;
+    const view = $('view');
+    const failed = state.error && h('div', { class: 'error', role: 'alert' }, h('span', null, state.error), h('button', { type: 'button', class: 'btn', onclick: load }, 'Try again'));
+    if (!state.data) {
+      replace(view, failed || h('p', { class: 'empty' }, 'Reading your data…'));
+      return;
+    }
+    renderBar();
+    replace(view, failed, { overview, transactions, cards, plans }[state.view]());
+    if (state.redraw) state.redraw();
+    $('updated').textContent = 'Read at ' + new Date(state.loadedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    replace($('foot'), 'Finux ' + state.data.version + ' · This page only reads your data. To change it, use the finux command.');
+  }
+
+  function route() {
+    const name = location.hash.slice(1);
+    state.view = VIEWS.includes(name) ? name : 'overview';
+    if (state.data) render();
+    window.scrollTo(0, 0);
+  }
+
+  recall();
+  setTheme();
+  route();
+  window.addEventListener('hashchange', route);
+  $('reload').addEventListener('click', load);
+  $('theme').addEventListener('click', () => {
+    state.theme = { system: 'light', light: 'dark', dark: 'system' }[state.theme];
+    setTheme();
+    remember();
+  });
+  // A click outside a menu closes it, and so does Escape.
+  document.addEventListener('click', (event) => {
+    for (const menu of document.querySelectorAll('details.pick[open]')) if (!menu.contains(event.target)) menu.open = false;
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') for (const menu of document.querySelectorAll('details.pick[open]')) menu.open = false;
+  });
+  let resized;
+  window.addEventListener('resize', () => {
+    clearTimeout(resized);
+    resized = setTimeout(() => { if (state.redraw) state.redraw(); }, 120);
+  });
+  // The data of a page that stayed open is old: read it again.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && Date.now() - state.loadedAt > 60000) load();
+  });
+  load();
+})();

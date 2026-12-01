@@ -48,8 +48,8 @@ uses for /ai, for example opus. Empty is the default model of the agent:
 sonnet for claude, gpt-6.2-sol for codex, opencode/claude-sonnet-4-6 for
 opencode.
 
-telegram-token, telegram-reminders, telegram-resume, telegram-resume-time
-and daemon-mcp are for the Telegram bot and the daemon. See
+telegram-token, telegram-reminders, telegram-resume, telegram-resume-time,
+daemon-mcp and daemon-web are for the Telegram bot and the daemon. See
 'finux config telegram --help' and 'finux daemon --help'. A setting that
 is text changes only with 'finux config set': give "" to clear it.
 

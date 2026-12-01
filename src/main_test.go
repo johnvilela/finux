@@ -166,7 +166,8 @@ func settingsList(schedules, provider string) string {
 		"telegram-reminders    off\n" +
 		"telegram-resume       off\n" +
 		"telegram-resume-time  08:00\n" +
-		"daemon-mcp            \n"
+		"daemon-mcp            \n" +
+		"daemon-web            \n"
 }
 
 func TestConfigTextSettings(t *testing.T) {

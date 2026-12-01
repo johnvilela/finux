@@ -121,3 +121,15 @@ func TestInput(t *testing.T) {
 		}
 	}
 }
+
+func TestLayouts(t *testing.T) {
+	layouts := Layouts()
+	if len(layouts) != len(Codes()) {
+		t.Fatalf("layouts = %v", layouts)
+	}
+	for _, layout := range layouts {
+		if layout.Code == "BRL" && layout != (Layout{Code: "BRL", Symbol: "R$", Decimals: 2, Thousands: ".", Decimal: ",", Spaced: true}) {
+			t.Errorf("layout of BRL = %+v", layout)
+		}
+	}
+}

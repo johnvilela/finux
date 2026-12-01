@@ -35,6 +35,8 @@ const (
 	TelegramResumeTime = "telegram-resume-time"
 	// DaemonMCP is the address where the daemon serves the MCP server.
 	DaemonMCP = "daemon-mcp"
+	// DaemonWeb is the address where the daemon serves the web dashboard.
+	DaemonWeb = "daemon-web"
 )
 
 // None is the value of AIProvider for no AI.
@@ -175,6 +177,10 @@ func Definitions() []Definition {
 		{
 			Key: DaemonMCP, Title: "Daemon MCP address", Check: checkAddress,
 			Description: "An address as host:port: the daemon serves the MCP server there. Empty: the daemon does not serve it.",
+		},
+		{
+			Key: DaemonWeb, Title: "Daemon web address", Check: checkAddress,
+			Description: "An address as host:port: the daemon serves the web dashboard there, a page that only reads the data. Empty: the daemon does not serve it.",
 		},
 	}
 }

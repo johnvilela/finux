@@ -22,6 +22,28 @@ var currencies = []currency{
 	{"BTC", "₿", 8, ",", ".", true},
 }
 
+// Layout tells how to write an amount of one currency, for a program
+// that formats amounts by itself, as the web dashboard does.
+type Layout struct {
+	Code   string `json:"code"`
+	Symbol string `json:"symbol"`
+	// Decimals is the number of digits after the decimal mark.
+	Decimals  int    `json:"decimals"`
+	Thousands string `json:"thousands"`
+	Decimal   string `json:"decimal"`
+	// Spaced puts a space between the symbol and the number.
+	Spaced bool `json:"spaced"`
+}
+
+// Layouts returns the layout of each currency, in the order of Codes.
+func Layouts() []Layout {
+	layouts := make([]Layout, len(currencies))
+	for i, c := range currencies {
+		layouts[i] = Layout{Code: c.code, Symbol: c.symbol, Decimals: c.decimals, Thousands: c.thousands, Decimal: c.decimal, Spaced: c.spaced}
+	}
+	return layouts
+}
+
 func find(code string) (currency, bool) {
 	for _, c := range currencies {
 		if c.code == code {

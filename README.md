@@ -256,6 +256,7 @@ database.
 | `telegram-resume` | `off` (default), `daily`, `monthly` | The daemon sends the resume in Telegram each day, or on day 1 of each month |
 | `telegram-resume-time` | text, `HH:MM` (default `08:00`) | The time when the daemon sends the resume |
 | `daemon-mcp` | text, `host:port` (default empty) | The daemon serves the MCP server on this address. Empty: it does not |
+| `daemon-web` | text, `host:port` (default empty) | The daemon serves the [web dashboard](#web-dashboard) on this address. Empty: it does not |
 
 ```sh
 ./bin/finux config                              # the settings screen
@@ -970,34 +971,51 @@ or a thing to do. You write it, or an AI agent writes it for you.
 ## Dashboard
 
 In a terminal, `finux` without a command opens the dashboard: one screen
-with six panels. It shows one currency at a time and it changes no data.
+with the numbers of the month and of today. It shows one currency at a
+time and it changes no data.
 
 ```sh
 ./bin/finux
 ```
 
+The first lines are six tiles:
+
+| Tile | Shows |
+| --- | --- |
+| Income, Expenses | The total of the month, and the change against the same days of the month before |
+| Net | The incomes less the expenses, and the part of the income that it is |
+| Balance | The total of the accounts of the currency |
+| To pay | The total of the bills and the scheduled expenses that wait, and how many are late |
+| Free to month end | The balance less what an account pays until the month ends, and that value for each day left. An income to come does not count |
+
+Below them are the panels. Each one has a number:
+
 | Panel | Shows |
 | --- | --- |
-| 1 Month | The incomes, the expenses and the net of the month, and a chart of the expenses of each day |
-| 2 Accounts | The balance of each account and the total of the currency |
-| 3 Top expenses | The expenses of each category, the largest first |
-| 4 To pay | The bills of the credit cards and the scheduled transactions, until the month ends. `!` marks a late one |
-| 5 Budgets & goals | The progress of each budget of today and each goal |
-| 6 Cards & notes | The limit in use of each credit card, and the notes with a reminder in the month |
+| Top expenses | The expenses of each category, the largest first, with the change against the same days of the month before |
+| To pay | The bills of the credit cards and the scheduled transactions, until the month ends. `!` marks a late one |
+| Accounts | The balance of each account. The accounts of the currency come first |
+| Budgets & goals | The progress of each budget of today and each goal |
+| Cards & notes | The limit in use of each credit card, and the notes with a reminder in the month |
+
+The last two panels are on the screen only when they have something in the
+currency. A terminal of 150 columns or more has the panels in three
+columns. With room, the last part is a chart of the expenses of each day.
 
 | Key | Does |
 | --- | --- |
-| `1` to `6`, `tab` | Move the focus to a panel |
-| `↑` `↓` or `k` `j` | Scroll the panel that has the focus |
+| `1` to `5`, `tab` | Move the focus to a panel |
+| `↑` `↓` or `k` `j` | Move the cursor in the panel that has the focus |
 | `←` `→` or `h` `l` | Show the month before or after |
 | `t` | Go back to the month of today |
 | `c` | Change the currency |
 | `r` | Read the data again |
 | `q`, `esc` | Quit |
 
-The panels 2, 4, 5 and 6 are always as they are today, also in another
-month. The dashboard leaves out the accounts and the credit cards of other
-persons. When the output is not a terminal, `finux` shows the help.
+Only the tiles of the month, the top expenses and the chart follow the
+month you select. The others are always as they are today. The dashboard
+leaves out the accounts and the credit cards of other persons. When the
+output is not a terminal, `finux` shows the help.
 
 ## Resume
 
@@ -1206,6 +1224,8 @@ While the daemon runs, it does this:
 - With an address in `daemon-mcp`, it serves the
   [MCP server](#http) there, with all its tools. For an address that other
   computers can reach, set the `FINUX_MCP_TOKEN` environment variable.
+- With an address in `daemon-web`, it serves the
+  [web dashboard](#web-dashboard) there.
 
 ```sh
 finux config set telegram-reminders on
@@ -1214,8 +1234,49 @@ finux config set daemon-mcp 127.0.0.1:8765
 finux daemon restart
 ```
 
-The daemon reads the token of the bot and `daemon-mcp` when it starts, so
-start it again after you change them. The other settings need no restart.
+The daemon reads the token of the bot, `daemon-mcp` and `daemon-web` when it
+starts, so start it again after you change them. The other settings need no restart.
+
+### Web dashboard
+
+The daemon can serve a page for the browser that shows your data. The page
+only reads: to change data, use the `finux` command.
+
+```sh
+finux config set daemon-web 127.0.0.1:8780
+finux daemon restart
+```
+
+Then open `http://127.0.0.1:8780/`. The page has four sections:
+
+- **Overview:** the income, the expenses and the net result of the dates in
+  view, with the change against the dates before; a chart of the expenses of
+  each day; the categories with the most expenses. Below them, the numbers of
+  today: the balance, what is to pay until the month ends, the money that is
+  free, the bills and the schedules that wait, the accounts, and what needs
+  your attention. Click a bar or a category to see its transactions.
+- **Transactions:** a table with a search box and filters for the type, the
+  accounts and credit cards, the categories and the tags. The line above the
+  table adds the income and the expenses of the rows in view. Click the title
+  of a column to sort.
+- **Cards:** each credit card with its limit in use and its bills. The link
+  in a bill shows the transactions of that bill.
+- **Plans:** the budgets, the goals, the scheduled transactions and the open
+  notes.
+
+The bar on top chooses a month or two dates, and the currency: the page shows
+one currency at a time. `Other persons` adds the accounts, the credit cards
+and the transactions of other persons, with the name of the owner. The totals
+of the overview always count your money only. The page follows the light or
+dark theme of the system, and the `Theme` button changes it.
+
+The page is in the `finux` binary and loads nothing from other computers. On
+an address of this computer, such as `127.0.0.1`, it needs no password. For
+an address that other computers can reach, for example `0.0.0.0:8780` to open
+the page from a phone, set a password in the `FINUX_WEB_PASSWORD` environment
+variable of the daemon. The browser then asks for it; the user name can be
+any text. The connection is plain HTTP, so use this only in a network that
+you trust.
 
 The service is a systemd user unit, `~/.config/systemd/user/finux.service`.
 `finux daemon install` writes it for the binary that runs the command, and
