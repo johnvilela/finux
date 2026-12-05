@@ -69,6 +69,8 @@ func run(args []string, io streams) int {
 			return runCreditCards(args[1:], io)
 		case "goals", "goal", "gl":
 			return runGoals(args[1:], io)
+		case "debt", "debts":
+			return runDebt(args[1:], io)
 		case "budgets", "budget", "bg":
 			return runBudgets(args[1:], io)
 		case "scheduled", "schedule", "sc":
@@ -124,6 +126,6 @@ func welcome() string {
 	return strings.Join(lines, "\n") + "\n\nYour personal finance manager\n\n" +
 		green.Render("Usage:") + " finux [command]\n\n" +
 		"In a terminal, 'finux' without a command opens the dashboard.\n\n" +
-		green.Render("Commands:") + commands + "  accounts, ac      Manage accounts\n  categories, ct    Manage categories\n  transactions, tx  Manage transactions\n  credit-card, cc   Manage credit cards\n  goals, gl         Manage goals\n  budgets, bg       Manage budgets\n  scheduled, sc     Manage scheduled transactions\n  notes, nt         Manage notes\n  resume, rs        Show your financial resume\n  daemon            Run the Telegram bot and the background jobs\n  update            Update Finux to the newest version\n  version           Show the version\n  help              Show this help\n\n" +
+		green.Render("Commands:") + commands + "  accounts, ac      Manage accounts\n  categories, ct    Manage categories\n  transactions, tx  Manage transactions\n  credit-card, cc   Manage credit cards\n  goals, gl         Manage goals\n  debt              Manage debts\n  budgets, bg       Manage budgets\n  scheduled, sc     Manage scheduled transactions\n  notes, nt         Manage notes\n  resume, rs        Show your financial resume\n  daemon            Run the Telegram bot and the background jobs\n  update            Update Finux to the newest version\n  version           Show the version\n  help              Show this help\n\n" +
 		green.Render("Options:") + "\n  -h, --help        Show this help\n      --version     Show the version\n"
 }

@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"finux/src/account"
 	"finux/src/card"
 	"finux/src/category"
+	"finux/src/debt"
 	"finux/src/goal"
 	"finux/src/money"
 	"finux/src/schedule"
@@ -367,6 +369,7 @@ func (s *Store) update(id uint, draft Draft, period string) (Transaction, error)
 	// The account or the card a transaction already has can be archived.
 	var billID uint
 	var currency string
+	var mine bool
 	if draft.CardID != 0 {
 		owner, err := s.card(draft.CardID, draft.CardID == current.CardID)
 		if err != nil {
@@ -376,6 +379,7 @@ func (s *Store) update(id uint, draft Draft, period string) (Transaction, error)
 		// a transaction in installments is not always in the bill of its
 		// date. So only a new date or a new card gives another bill.
 		billID, currency = current.BillID, owner.Currency
+		mine = owner.Mine()
 		if period != "" || draft.CardID != current.CardID || draft.Date != current.Date || billID == 0 {
 			var bill card.Bill
 			if period != "" {
@@ -394,6 +398,7 @@ func (s *Store) update(id uint, draft Draft, period string) (Transaction, error)
 			return Transaction{}, err
 		}
 		currency = holder.Currency
+		mine = holder.Mine()
 	}
 	// The goal of a transfer has the currency of the account the money
 	// leaves, on the two sides.
@@ -410,6 +415,20 @@ func (s *Store) update(id uint, draft Draft, period string) (Transaction, error)
 	}
 	if err := s.linkable(draft.GoalID, currency, draft.GoalID == current.GoalID); err != nil {
 		return Transaction{}, err
+	}
+	if current.DebtID != 0 {
+		linked, err := debt.NewStore(s.db).Find(strconv.FormatUint(uint64(current.DebtID), 10), true)
+		if err != nil {
+			return Transaction{}, err
+		}
+		switch {
+		case draft.Type != Expense:
+			return Transaction{}, fmt.Errorf("a payment of debt %s must stay an expense; unlink it first", linked.Code)
+		case currency != linked.Currency:
+			return Transaction{}, fmt.Errorf("the payment must have the same currency as debt %s; unlink it first", linked.Code)
+		case !mine && (draft.AccountID != current.AccountID || draft.CardID != current.CardID):
+			return Transaction{}, fmt.Errorf("a payment of debt %s must belong to you; unlink it first", linked.Code)
+		}
 	}
 
 	amount := signed(draft.Type, draft.Value)
@@ -529,6 +548,16 @@ func (s *Store) views(transactions []Transaction) ([]View, error) {
 	for _, current := range goals {
 		goalByID[current.ID] = current
 	}
+	debtByID := map[uint]debt.Debt{}
+	if slices.ContainsFunc(transactions, func(current Transaction) bool { return current.DebtID != 0 }) {
+		var debts []debt.Debt
+		if err := s.db.Unscoped().Find(&debts).Error; err != nil {
+			return nil, err
+		}
+		for _, current := range debts {
+			debtByID[current.ID] = current
+		}
+	}
 	// The table of the schedules is newer than the others: read it only
 	// for a transaction that a schedule created.
 	scheduleByID := map[uint]schedule.Schedule{}
@@ -566,6 +595,9 @@ func (s *Store) views(transactions []Transaction) ([]View, error) {
 		}
 		if target, ok := goalByID[current.GoalID]; ok && current.GoalID != 0 {
 			views[i].Goal = &target
+		}
+		if target, ok := debtByID[current.DebtID]; ok {
+			views[i].Debt = &target
 		}
 		if source, ok := scheduleByID[current.ScheduleID]; ok {
 			views[i].Schedule = &source
@@ -730,6 +762,18 @@ func (s *Store) ByGoal(goalID uint) ([]View, error) {
 		return nil, err
 	}
 	return slices.DeleteFunc(views, func(view View) bool { return !view.Account.Mine() }), nil
+}
+
+// DebtPayments returns the expenses linked to these debts, newest first.
+func (s *Store) DebtPayments(ids []uint) ([]View, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var payments []Transaction
+	if err := s.db.Where("debt_id IN ?", ids).Order("date DESC, id DESC").Find(&payments).Error; err != nil {
+		return nil, err
+	}
+	return s.views(payments)
 }
 
 // BySchedule returns the transactions that a schedule created, the

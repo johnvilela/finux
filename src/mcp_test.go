@@ -197,6 +197,7 @@ func TestMCPTools(t *testing.T) {
 		"credit_card_list", "credit_card_show", "credit_card_bills", "credit_card_add", "credit_card_edit", "credit_card_pay",
 		"credit_card_unpay", "credit_card_archive", "credit_card_restore", "credit_card_delete",
 		"goal_list", "goal_show", "goal_add", "goal_edit", "goal_archive", "goal_restore", "goal_delete",
+		"debt_list", "debt_show", "debt_add", "debt_edit", "debt_link", "debt_unlink", "debt_settle", "debt_reopen", "debt_archive", "debt_restore",
 		"budget_list", "budget_show", "budget_add", "budget_edit", "budget_archive", "budget_restore", "budget_delete",
 		"schedule_list", "schedule_show", "schedule_add", "schedule_edit", "schedule_pay", "schedule_skip",
 		"schedule_archive", "schedule_restore", "schedule_delete",
@@ -215,7 +216,7 @@ func TestMCPTools(t *testing.T) {
 	want = []string{
 		"database_doctor", "account_list", "account_show", "category_list", "category_show",
 		"transaction_list", "transaction_show", "transaction_suggestions", "transaction_corrections", "credit_card_list", "credit_card_show", "credit_card_bills",
-		"goal_list", "goal_show", "budget_list", "budget_show", "schedule_list", "schedule_show", "note_list", "note_show",
+		"goal_list", "goal_show", "debt_list", "debt_show", "budget_list", "budget_show", "schedule_list", "schedule_show", "note_list", "note_show",
 	}
 	if got := toolNames(t, readOnly[0]); !slices.Equal(got, want) {
 		t.Errorf("read-only tools = %v\nwant              %v", got, want)
@@ -256,8 +257,8 @@ func TestMCPEnums(t *testing.T) {
 			checked++
 		}
 	}
-	if checked != 22 {
-		t.Errorf("checked %d enums, want 22", checked)
+	if checked != 23 {
+		t.Errorf("checked %d enums, want 23", checked)
 	}
 }
 

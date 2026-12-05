@@ -163,6 +163,7 @@
     const used = new Set();
     for (const a of state.data.accounts) used.add(a.currency);
     for (const c of state.data.credit_cards) used.add(c.currency);
+    for (const d of state.data.debts) used.add(d.currency);
     return state.data.currencies.map((c) => c.code).filter((code) => used.has(code));
   }
 
@@ -552,6 +553,7 @@
         t.virtual && msg('virtual card'),
         t.off_limit && msg('outside the limit'),
         t.goal && msg('goal ') + t.goal,
+        t.debt && msg('debt ') + t.debt,
         t.timing === 'late' && plural(t.days_late, 'day') + msg(' late'),
         t.status === 'pending' && msg('pending'),
         place.owner,
@@ -724,6 +726,7 @@
     const order = { over: 0, near: 1, ok: 2 };
     const budgets = d.budgets.filter((b) => b.currency === code).sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3));
     const goals = d.goals.filter((g) => g.currency === code);
+    const debts = d.debts.filter((x) => x.currency === code);
     const schedules = d.schedules.filter((x) => x.currency === code).sort((a, b) => ((a.due[0] || a.next || '9') < (b.due[0] || b.next || '9') ? -1 : 1));
     const notes = d.notes.slice().sort((a, b) => ((a.remind_on || '9') < (b.remind_on || '9') ? -1 : 1));
 
@@ -748,6 +751,20 @@
         g.due_date && h('span', null, msg('until ') + dmy(g.due_date)),
         h('span', null, label(g.type) + ' · ' + plural(g.transactions, 'transaction'))),
       g.description && h('div', { class: 'text' }, g.description));
+    const debt = (x) => {
+      const fact = (name, value) => h('span', null, msg(name), ' ', h('span', { class: 'num' }, value?.formatted ?? '–'));
+      const status = x.status === 'open' ? msg('Debt open') : (x.status === 'settled' ? msg('Debt settled') : label(x.status));
+      return h('div', { class: 'item' },
+        h('div', { class: 'head' }, h('span', { class: 'title' }, x.title), chip(x.code), pill(status, x.status === 'settled' ? 'good' : LEVELS[x.status])),
+        h('div', { class: 'facts' },
+          fact('Original amount', x.original), fact('Current balance', x.current), fact('Settlement offer', x.offer),
+          fact('Increase', x.increase), fact('Paid', x.paid),
+          x.scheduled.minor > 0 && fact('Scheduled payments', x.scheduled),
+          x.settled_on && fact('Discount', x.discount),
+          x.settled_on && h('span', null, msg('Settled on ') + dmy(x.settled_on)),
+          x.due_date && h('span', null, msg('Due on ') + dmy(x.due_date))),
+        x.description && h('div', { class: 'text' }, x.description));
+    };
     const schedule = (x) => {
       const place = map.get(x.account || x.credit_card) || {}, late = x.due.length > 0;
       const value = x.type === 'income' ? Math.abs(x.value.minor) : -Math.abs(x.value.minor);
@@ -768,6 +785,7 @@
       h('div', { class: 'grid cols-2' },
         panel(msg('Budgets'), budgets.length ? plural(budgets.length, 'budget') + msg(' in ') + code : '', budgets.length ? budgets.map(budget) : h('p', { class: 'empty' }, msg('No budgets in ') + code + msg('. Add one with: finux bg add'))),
         panel(msg('Goals'), goals.length ? plural(goals.length, 'goal') + msg(' in ') + code : '', goals.length ? goals.map(goal) : h('p', { class: 'empty' }, msg('No goals in ') + code + msg('. Add one with: finux gl add')))),
+      panel(msg('Debts'), '', debts.length ? debts.map(debt) : h('p', { class: 'empty' }, msg('No debts in ') + code + msg('. Add one with: finux debt add'))),
       h('section', { class: 'panel' }, h('h3', null, msg('Scheduled transactions'), h('small', null, msg('bills to pay and incomes to receive'))),
         schedules.length ? h('div', { class: 'scroll' }, h('table', null,
           h('thead', null, h('tr', null, h('th', null, msg('Next date')), h('th', null, msg('Title')), h('th', { class: 'hide-s' }, msg('Category')), h('th', null, msg('Account')), h('th', { class: 'r' }, msg('Value')))),

@@ -426,6 +426,105 @@ No arguments.
 | `goal` | string | yes | Code or id of the goal |
 | `confirm` | boolean | no | Set to true to delete. Without it the tool only tells what it will delete. |
 
+## Debt
+
+### `debt_list`
+
+*Read.* List debts, balances, offers and payment progress.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `include_archived` | boolean | no | Include debts you archived |
+
+### `debt_show`
+
+*Read.* Show one debt and the expenses linked to it. Future installments count as scheduled. Discount is available after settlement if the creditor balance is known.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `debt` | string | yes | Code or id of the debt |
+
+### `debt_add`
+
+*Change.* Create a debt with the original amount and an optional creditor balance and settlement offer.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | string | yes | Title of the debt |
+| `currency` | string | yes | Currency of the debt; it cannot change later. One of: `USD`, `EUR`, `BRL`, `BTC` |
+| `original` | string | yes | Original amount, as text in the debt currency |
+| `code` | string | no | Short code; defaults to a code made from the title |
+| `current` | string | no | Latest balance from the creditor before the linked payments |
+| `description` | string | no | Description of the debt |
+| `due_date` | string | no | Due date |
+| `offer` | string | no | Amount offered to settle the debt |
+
+### `debt_edit`
+
+*Change.* Change a debt. Give only the fields to change. Reopen a settled debt before correcting its amounts.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `debt` | string | yes | Code or id of the debt |
+| `code` | string | no | New short code |
+| `current` | string | no | Creditor balance before the linked payments; send none to clear it |
+| `description` | string | no | New description; send an empty string to clear it |
+| `due_date` | string | no | Due date; send none to clear it |
+| `offer` | string | no | Amount offered to settle; send none to clear it |
+| `original` | string | no | Original amount, as text in the debt currency |
+| `title` | string | no | New title |
+
+### `debt_link`
+
+*Change.* Link existing expenses or installments to a debt. Each expense can pay one debt in the same currency.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `debt` | string | yes | Code or id of the debt |
+| `transactions` | array | yes | Transaction ids as strings, one per expense or installment |
+
+### `debt_unlink`
+
+*Change.* Remove payment links from a debt. The expense transactions stay in the ledger.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `debt` | string | yes | Code or id of the debt |
+| `transactions` | array | yes | Transaction ids as strings, one per expense or installment |
+
+### `debt_settle`
+
+*Change.* Record that the creditor settled the debt. Confirm with the user first. Settlement records the paid total and calculates any discount.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `debt` | string | yes | Code or id of the debt |
+| `confirm` | boolean | no | Set true after the user confirms that the creditor settled the debt |
+
+### `debt_reopen`
+
+*Change.* Reopen a settled debt to correct its amounts or payment links.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `debt` | string | yes | Code or id of the debt |
+
+### `debt_archive`
+
+*Change.* Archive a debt and keep its payment links.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `debt` | string | yes | Code or id of the debt |
+
+### `debt_restore`
+
+*Change.* Restore an archived debt and keep its payment links.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `debt` | string | yes | Code or id of the debt |
+
 ## Budget
 
 ### `budget_list`

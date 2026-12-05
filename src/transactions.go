@@ -12,6 +12,7 @@ import (
 	"finux/src/budget"
 	"finux/src/card"
 	"finux/src/category"
+	"finux/src/debt"
 	"finux/src/goal"
 	"finux/src/money"
 	"finux/src/note"
@@ -177,6 +178,7 @@ func transactionsReady(db *gorm.DB) bool {
 	return migrator.HasTable(&transaction.Transaction{}) && migrator.HasTable(&card.Card{}) && migrator.HasTable(&card.Bill{}) &&
 		migrator.HasColumn(&transaction.Transaction{}, "card_id") && migrator.HasColumn(&transaction.Transaction{}, "bill_id") &&
 		migrator.HasTable(&goal.Goal{}) && migrator.HasColumn(&transaction.Transaction{}, "goal_id") &&
+		migrator.HasTable(&debt.Debt{}) && migrator.HasColumn(&transaction.Transaction{}, "debt_id") &&
 		migrator.HasColumn(&transaction.Transaction{}, "installment_id") && migrator.HasColumn(&transaction.Transaction{}, "virtual") &&
 		migrator.HasColumn(&transaction.Transaction{}, "off_limit") &&
 		migrator.HasColumn(&transaction.Transaction{}, "due_date") && migrator.HasColumn(&transaction.Transaction{}, "timing") &&

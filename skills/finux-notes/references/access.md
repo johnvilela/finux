@@ -78,6 +78,16 @@ Rules for the CLI:
 | `goal_archive` | `finux gl delete <code> --yes` |
 | `goal_restore` | `finux gl restore <code>` |
 | `goal_delete` | `finux gl delete <code> --hard --yes` |
+| `debt_list` | `finux debt list [--all]` |
+| `debt_show` | `finux debt show <code>` |
+| `debt_add` | `finux debt add --title <text> --currency <code> --original <amount> [--current <amount>] [--offer <amount>] [--due <date>] [--code <code>] [--description <text>]` |
+| `debt_edit` | `finux debt edit <code> [--title] [--code] [--description] [--original] [--current] [--offer] [--due]` |
+| `debt_link` | `finux debt link <code> <transaction-id>...` |
+| `debt_unlink` | `finux debt unlink <code> <transaction-id>...` |
+| `debt_settle` | `finux debt settle <code> --yes` |
+| `debt_reopen` | `finux debt reopen <code>` |
+| `debt_archive` | `finux debt archive <code> --yes` |
+| `debt_restore` | `finux debt restore <code>` |
 | `budget_list` | `finux bg list [--all]` |
 | `budget_show` | `finux bg show <code> [--period <date>] [--history <number>]` |
 | `budget_add` | `finux bg add --title <text> --limit <amount> --currency <code> [--categories <codes\|all>] [--every <period>] [--start <date>] [--until <date>] [--rollover] [--code <code>] [--description <text>]` |

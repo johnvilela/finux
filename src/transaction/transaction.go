@@ -15,6 +15,7 @@ import (
 	"finux/src/account"
 	"finux/src/card"
 	"finux/src/category"
+	"finux/src/debt"
 	"finux/src/goal"
 	"finux/src/schedule"
 )
@@ -96,6 +97,8 @@ type Transaction struct {
 	// GoalID is the goal the transaction counts toward, or 0. The two
 	// sides of a transfer have the same goal. A payment has no goal.
 	GoalID uint `gorm:"index"`
+	// DebtID links this expense to a debt payment, or is zero.
+	DebtID uint `gorm:"index;not null;default:0"`
 	// Virtual tells that the person paid with a virtual card of the
 	// credit card. Only a transaction of a credit card can have it.
 	Virtual bool
@@ -211,6 +214,8 @@ type View struct {
 	Bill *card.Bill
 	// Goal is the goal of the transaction, or nil.
 	Goal *goal.Goal
+	// Debt is the debt this expense pays, or nil.
+	Debt *debt.Debt
 	// Schedule is the schedule that created the transaction, or nil.
 	Schedule *schedule.Schedule
 }

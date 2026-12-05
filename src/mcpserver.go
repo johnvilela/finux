@@ -46,7 +46,7 @@ func mcpHelp() string {
   --url <url>           For config: the URL of a server that --http started
 
 The server gives an agent the tools of the CLI: accounts, categories,
-transactions, credit cards, goals, budgets and the database commands. Each
+transactions, credit cards, goals, debts, budgets and the database commands. Each
 tool returns JSON. A tool that deletes data needs the argument confirm:
 without it, the tool tells what it will delete and changes nothing.
 
@@ -75,6 +75,7 @@ const mcpInstructions = `Finux is a personal finance manager. These tools read a
 - An expense or an income can be in installments: transaction_add with installments creates one transaction for each monthly part, and value is the total of the parts. On a credit card each part goes to the bill after the one before. Each part counts in the totals and in the budgets in the month of its date. transaction_edit and transaction_delete change one part; give scope (next or all) to change more parts.
 - The limit in use of a credit card (used) is the total of its bills that are not paid. A transaction with off_limit: true does not use the limit while its bill is a future one: it is in its bill and in the payment, and it counts in used and available only from the day its bill is the current one. So the parts to come of such a purchase do not use the limit. Set off_limit only when the user tells that a purchase does not use the limit, for example a purchase that the shop finances. Do not guess it.
 - A goal gets its progress from the transactions linked to it with the argument goal. A transaction has at most one goal, in the currency of the goal. A payment of a credit card bill cannot have a goal.
+- Debt payments are existing expenses linked with debt_link. Each linked expense or installment counts on its date. Call debt_settle with confirm: true only after the user confirms settlement with the creditor.
 - A budget has no link to its transactions: each expense and income of its categories counts by itself, in the currency of the budget, in the period of its date. transaction_add and transaction_edit return budget_warnings when a budget is near or over its limit: tell the user.
 - A schedule is a transaction that will happen, one time or again and again. It is not a transaction and it changes no balance. Each of its occurrences waits until schedule_pay creates its transaction or schedule_skip drops it. A schedule needs no account: leave account out when the user did not decide which account or card will pay, and give it in schedule_pay. When the user paid a scheduled bill, call schedule_pay, not transaction_add. Its transaction keeps the date of the occurrence in due_date and has timing: late, early or on_time. Give date when the user paid on another day than the occurrence. Do not set automatic unless the user asks for it.
 - Finux keeps what each change of a title, a category, tags or a description teaches. Before you give a title, a category or tags to a transaction, call transaction_corrections with its title or its raw line, and use what the user chose before.

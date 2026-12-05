@@ -130,6 +130,7 @@ Commands:
   transactions, tx  Manage transactions
   credit-card, cc   Manage credit cards
   goals, gl         Manage goals
+  debt              Manage debts
   budgets, bg       Manage budgets
   scheduled, sc     Manage scheduled transactions
   notes, nt         Manage notes
@@ -784,6 +785,37 @@ transactions, but its transactions keep the link. `delete --hard` deletes
 the goal permanently. It never deletes a transaction: the linked
 transactions stay and only lose the goal.
 
+## Debts
+
+A debt records the original amount in one currency. Add the creditor's
+current balance and a settlement offer when you have them. Use a balance
+from before the payments you link. The increase is the amount by which
+that balance exceeds the original amount.
+
+```sh
+finux debt add --title "Personal loan" --code LOAN --currency BRL \
+  --original 1000 --current 1500 --offer 800
+finux debt link LOAN 21 22
+finux debt LOAN
+finux debt settle LOAN
+```
+
+Each transaction ID refers to one expense or one installment in the same
+currency as the debt. Finux adds payments dated today or earlier to **Paid**
+and shows future installments under **Scheduled**. Use `debt unlink` with
+the same arguments to remove a link. The transaction stays in the ledger.
+
+After the creditor confirms settlement, `debt settle` records the paid
+total. With a known creditor balance, the discount is that balance minus
+the amount paid, with a minimum of zero. In the example, a total payment
+of R$ 800,00 gives a discount of R$ 700,00. Use `debt reopen` to make a
+correction. To record a waived debt with no payments, set its offer to zero
+before settlement.
+
+`debt list --all` includes archived debts. `debt archive` keeps the debt
+and its links, and `debt restore` brings it back. Telegram supports the
+same commands as `/debt`. The web dashboard shows debts under **Plans**.
+
 ## Budgets
 
 A budget is a limit of money for some categories in a period. You do not
@@ -1103,6 +1135,7 @@ options as in the terminal and without the word `finux`:
 /sc                    Scheduled transactions
 /bg                    Budgets
 /gl                    Goals
+/debt                  Debts
 /nt                    Notes
 /ct                    Categories
 /ai                    Ask the AI; see below
@@ -1263,7 +1296,7 @@ Then open `http://127.0.0.1:8780/`. The page has four sections:
   of a column to sort.
 - **Cards:** each credit card with its limit in use and its bills. The link
   in a bill shows the transactions of that bill.
-- **Plans:** the budgets, the goals, the scheduled transactions and the open
+- **Plans:** the budgets, the goals, the debts, the scheduled transactions and the open
   notes.
 
 The bar on top chooses a month or two dates, and the currency: the page shows
@@ -1404,6 +1437,7 @@ Each tool returns JSON. The tools with `*` need `confirm: true`.
 | Transactions | `transaction_list`, `transaction_show`, `transaction_suggestions` | `transaction_add`, `transaction_edit`, `transaction_delete`* |
 | Credit cards | `credit_card_list`, `credit_card_show`, `credit_card_bills` | `credit_card_add`, `credit_card_edit`, `credit_card_pay`, `credit_card_unpay`*, `credit_card_archive`, `credit_card_restore`, `credit_card_delete`* |
 | Goals | `goal_list`, `goal_show` | `goal_add`, `goal_edit`, `goal_archive`, `goal_restore`, `goal_delete`* |
+| Debts | `debt_list`, `debt_show` | `debt_add`, `debt_edit`, `debt_link`, `debt_unlink`, `debt_settle`*, `debt_reopen`, `debt_archive`, `debt_restore` |
 | Budgets | `budget_list`, `budget_show` | `budget_add`, `budget_edit`, `budget_archive`, `budget_restore`, `budget_delete`* |
 | Notes | `note_list`, `note_show` | `note_add`, `note_edit`, `note_done`, `note_delete`* |
 

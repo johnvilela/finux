@@ -446,6 +446,9 @@ func TransactionCard(view transaction.View, plain bool, sink ...RecordSink) stri
 		if view.Goal != nil {
 			fields = append(fields, [2]string{"Goal", view.Goal.Code + "  " + view.Goal.Title})
 		}
+		if view.Debt != nil {
+			fields = append(fields, [2]string{"Debt", view.Debt.Code + "  " + view.Debt.Title})
+		}
 		if view.Schedule != nil {
 			fields = append(fields, [2]string{"Schedule", view.Schedule.Code + "  " + view.Schedule.Title})
 		}
@@ -541,6 +544,9 @@ func TransactionCard(view transaction.View, plain bool, sink ...RecordSink) stri
 	}
 	if view.Goal != nil {
 		lines = append(lines, row("Goal", paint(colorIncome, "◎")+" "+styleBold.Render(view.Goal.Code)+"  "+view.Goal.Title))
+	}
+	if view.Debt != nil {
+		lines = append(lines, row("Debt", styleBold.Render(view.Debt.Code)+"  "+view.Debt.Title))
 	}
 	if view.Schedule != nil {
 		lines = append(lines, row("Schedule", styleBold.Render(view.Schedule.Code)+"  "+view.Schedule.Title))

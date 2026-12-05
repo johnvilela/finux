@@ -17,6 +17,7 @@ import (
 	"finux/src/card"
 	"finux/src/category"
 	"finux/src/code"
+	"finux/src/debt"
 	"finux/src/goal"
 	"finux/src/money"
 	"finux/src/note"
@@ -40,6 +41,8 @@ const (
 	FieldLimit
 	// FieldTarget and FieldDate are the target and the final date of a goal.
 	FieldTarget
+	FieldDebtCurrent
+	FieldDebtOffer
 	// FieldCategories, FieldEvery and FieldStart are the categories, the
 	// period and the start date of a budget.
 	FieldCategories
@@ -60,7 +63,7 @@ const (
 )
 
 var fieldLabels = [fieldCount]string{
-	"Name", "Code", "Description", "Type", "Currency", "Opening balance", "Limit", "Target",
+	"Name", "Code", "Description", "Type", "Currency", "Opening balance", "Limit", "Target", "Current balance", "Settlement offer",
 	"Categories", "Period", "Start date", "Closing day", "Due day", "Final date", "Rollover", "Tags", "Owner", "Color",
 }
 
@@ -148,6 +151,7 @@ type Form struct {
 	category *category.Category
 	card     *card.Card
 	goal     *goal.Goal
+	debt     *debt.Debt
 	note     *note.Note
 	kind     int
 	budget   *budget.Budget
@@ -466,6 +470,8 @@ func (f *Form) build(hidden map[Field]bool, color string, values map[Field]strin
 	hidden[FieldTags] = hidden[FieldTags] || f.note == nil
 	// Only an account and a credit card have an owner.
 	hidden[FieldOwner] = hidden[FieldOwner] || !f.owned
+	hidden[FieldDebtCurrent] = hidden[FieldDebtCurrent] || f.debt == nil
+	hidden[FieldDebtOffer] = hidden[FieldDebtOffer] || f.debt == nil
 	for field := FieldName; field < fieldCount; field++ {
 		if !hidden[field] {
 			f.fields = append(f.fields, field)
@@ -499,6 +505,8 @@ func (f *Form) build(hidden map[Field]bool, color string, values map[Field]strin
 	f.inputs[FieldClosing].CharLimit = 2
 	f.inputs[FieldDue].CharLimit = 2
 	f.inputs[FieldTarget].CharLimit = 24
+	f.inputs[FieldDebtCurrent].CharLimit = 24
+	f.inputs[FieldDebtOffer].CharLimit = 24
 	f.inputs[FieldDate].CharLimit = 10
 	f.inputs[FieldStart].CharLimit = 10
 	f.inputs[FieldEvery].CharLimit = 16
@@ -553,6 +561,7 @@ func (f Form) Value(field Field) string {
 var textFields = []Field{
 	FieldName, FieldCode, FieldDescription, FieldBalance, FieldLimit, FieldTarget, FieldEvery, FieldStart, FieldClosing, FieldDue, FieldDate,
 	FieldTags, FieldOwner,
+	FieldDebtCurrent, FieldDebtOffer,
 }
 
 // Error returns the validation message of the focused field, or "".
@@ -775,6 +784,9 @@ func (f Form) currencyCode() string {
 	if f.goal != nil && f.edit {
 		return f.goal.Currency
 	}
+	if f.debt != nil && f.edit {
+		return f.debt.Currency
+	}
 	if f.budget != nil && f.edit {
 		return f.budget.Currency
 	}
@@ -859,15 +871,28 @@ func (f Form) validate(field Field) string {
 			return reason(err)
 		}
 	case FieldTarget:
+		label := f.label(field)
 		if strings.TrimSpace(f.Value(FieldTarget)) == "" {
-			return "Target is required"
+			return label + " is required"
 		}
 		target, err := money.Parse(f.Value(FieldTarget), f.currencyCode())
 		if err != nil {
 			return reason(err)
 		}
 		if target <= 0 {
-			return "Target must be more than zero"
+			return label + " must be more than zero"
+		}
+	case FieldDebtCurrent, FieldDebtOffer:
+		value := strings.TrimSpace(f.Value(field))
+		if value == "" {
+			return ""
+		}
+		amount, err := money.Parse(value, f.currencyCode())
+		if err != nil {
+			return reason(err)
+		}
+		if amount < 0 {
+			return f.label(field) + " cannot be negative"
 		}
 	case FieldDate:
 		if strings.TrimSpace(f.Value(FieldDate)) == "" {
@@ -1136,8 +1161,12 @@ func (f Form) label(field Field) string {
 		return "Text"
 	case f.note != nil && field == FieldDate:
 		return "Reminder"
-	case (f.goal != nil || f.budget != nil || f.note != nil) && field == FieldName:
+	case (f.goal != nil || f.debt != nil || f.budget != nil || f.note != nil) && field == FieldName:
 		return "Title"
+	case f.debt != nil && field == FieldTarget:
+		return "Original amount"
+	case f.debt != nil && field == FieldDate:
+		return "Due date"
 	case f.budget != nil && field == FieldDate:
 		return "End date"
 	}
@@ -1233,6 +1262,12 @@ func (f Form) colorGrid(focused bool) string {
 }
 
 func (f Form) preview() string {
+	if f.debt != nil {
+		d := f.Debt()
+		amount := money.Format(d.Original, d.Currency)
+		room := f.width - 10 - labelWidth - lipgloss.Width(d.Code) - lipgloss.Width(amount)
+		return styleDim.Width(labelWidth).Render("Preview") + styleBold.Render(d.Code) + "  " + cut(d.Title, max(room, 6)) + "  " + styleDim.Render(amount)
+	}
 	if f.note != nil {
 		current := f.Note()
 		title, details := current.Title, "no reminder"

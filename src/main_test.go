@@ -31,6 +31,7 @@ Commands:
   transactions, tx  Manage transactions
   credit-card, cc   Manage credit cards
   goals, gl         Manage goals
+  debt              Manage debts
   budgets, bg       Manage budgets
   scheduled, sc     Manage scheduled transactions
   notes, nt         Manage notes

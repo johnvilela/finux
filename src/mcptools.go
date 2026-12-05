@@ -180,6 +180,8 @@ type transactionJSON struct {
 	OtherAccount string `json:"other_account,omitempty"`
 	// Goal is the code of the goal the transaction counts toward.
 	Goal string `json:"goal,omitempty"`
+	// Debt is the code of the debt this expense pays.
+	Debt string `json:"debt,omitempty"`
 	// Virtual is true for a purchase made with a virtual card.
 	Virtual bool `json:"virtual,omitempty"`
 	// OffLimit is true for a transaction of a credit card that does not
@@ -299,6 +301,9 @@ func transactionResult(view transaction.View) transactionJSON {
 	}
 	if view.Goal != nil {
 		result.Goal = view.Goal.Code
+	}
+	if view.Debt != nil {
+		result.Debt = view.Debt.Code
 	}
 	if view.Schedule != nil {
 		result.Schedule = view.Schedule.Code
@@ -420,7 +425,7 @@ func number(value *int) int {
 // tools that change nothing.
 func mcpTools(readOnly bool) []mcp.Tool {
 	var tools []mcp.Tool
-	for _, group := range [][]mcp.Tool{databaseTools(), accountTools(), categoryTools(), transactionTools(), creditCardTools(), goalTools(), budgetTools(), scheduleTools(), noteTools()} {
+	for _, group := range [][]mcp.Tool{databaseTools(), accountTools(), categoryTools(), transactionTools(), creditCardTools(), goalTools(), debtTools(), budgetTools(), scheduleTools(), noteTools()} {
 		for _, current := range group {
 			if current.ReadOnly || !readOnly {
 				tools = append(tools, current)

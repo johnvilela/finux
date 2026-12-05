@@ -85,6 +85,7 @@ type webDataJSON struct {
 	CreditCards  []webCardJSON     `json:"credit_cards"`
 	Budgets      []budgetJSON      `json:"budgets"`
 	Goals        []goalJSON        `json:"goals"`
+	Debts        []debtJSON        `json:"debts"`
 	Schedules    []scheduleJSON    `json:"schedules"`
 	Notes        []noteJSON        `json:"notes"`
 	Dues         []dueJSON         `json:"dues"`
@@ -154,6 +155,9 @@ func gatherWeb(db *gorm.DB, all bool) (webDataJSON, error) {
 	}
 	for _, current := range resume.Goals {
 		data.Goals = append(data.Goals, goalResult(current))
+	}
+	if data.Debts, err = debtResults(db, false, now); err != nil {
+		return data, err
 	}
 	schedules, err := schedule.NewStore(db).List(false)
 	if err != nil {

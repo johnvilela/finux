@@ -12,6 +12,7 @@ import (
 	"finux/src/budget"
 	"finux/src/card"
 	"finux/src/category"
+	"finux/src/debt"
 	"finux/src/goal"
 	"finux/src/money"
 	"finux/src/note"
@@ -219,6 +220,14 @@ var guides = map[string]guide{
 		{flag: "--target", label: "Target", ask: "Amount to reach?"},
 		stepCurrency,
 		{flag: "--due", label: "Final date", ask: "Final date, as DD/MM/YYYY? It is optional.", optional: true},
+	}},
+	"debt add": {"New debt", []step{
+		{flag: "--title", label: "Title", ask: "Title?"},
+		stepCurrency,
+		{flag: "--original", label: "Original amount", ask: "Original amount?"},
+		{flag: "--current", label: "Current balance", ask: "What balance did the creditor give before the payments you will link?", optional: true},
+		{flag: "--offer", label: "Settlement offer", ask: "Amount offered to settle the debt?", optional: true},
+		{flag: "--due", label: "Due date", ask: "Due date, as DD/MM/YYYY?", optional: true},
 	}},
 	"budgets add": {"New budget", []step{
 		{flag: "--title", label: "Title", ask: "Title?"},
@@ -493,6 +502,15 @@ func items(db *gorm.DB, module, command string) (choices []choice, noun string, 
 		}
 		for _, current := range found {
 			add(current.Code)
+		}
+	case "debt":
+		noun = "debt"
+		var found []debt.Debt
+		found, err = debt.NewStore(db).List(archived)
+		for _, current := range found {
+			if current.Archived() == archived {
+				add(current.Code)
+			}
 		}
 	case "budgets":
 		noun = "budget"

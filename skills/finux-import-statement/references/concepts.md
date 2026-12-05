@@ -314,6 +314,25 @@ An archived goal leaves the lists and takes no new transactions; its
 transactions keep the link, and it can be restored. `goal_delete` deletes
 the goal only: no transaction is deleted, the linked ones lose the link.
 
+## Debts
+
+A debt has a title, code, currency and original amount. `current` is the
+creditor balance before the linked payments. `offer` is the amount the
+creditor offered to settle the debt. Both are optional. When `current` is
+known, `increase` is how much it exceeds `original`, with a minimum of zero.
+
+Link an expense with `debt_link`. Each expense can pay one debt, and it
+must belong to the user and have the debt currency. Link each installment
+by its own transaction ID. Payments through today count toward `paid`.
+Future payments count toward `scheduled`.
+
+An open debt with a past due date is `overdue`. After the user confirms
+settlement with the creditor, `debt_settle` records the paid total and date.
+`discount` is the known creditor balance minus that total, with a minimum
+of zero. With no known balance, the discount is absent. Reopen a settled
+debt before correcting its amounts or links. Archive keeps the debt and
+the links to its transactions.
+
 ## Budgets
 
 A budget is a limit of money for some categories in a period: a title, a

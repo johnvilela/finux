@@ -40,6 +40,7 @@ var botCommands = map[string]string{
 	"transactions": "transactions", "tx": "transactions",
 	"credit_card": "credit-card", "credit_cards": "credit-card", "cc": "credit-card",
 	"goals": "goals", "goal": "goals", "gl": "goals",
+	"debt": "debt", "debts": "debt",
 	"budgets": "budgets", "budget": "budgets", "bg": "budgets",
 	"scheduled": "scheduled", "schedule": "scheduled", "sc": "scheduled",
 	"notes": "notes", "note": "notes", "nt": "notes",
@@ -59,6 +60,7 @@ var botMenu = []telegram.Command{
 	{Name: "sc", Description: "Scheduled transactions"},
 	{Name: "bg", Description: "Budgets"},
 	{Name: "gl", Description: "Goals"},
+	{Name: "debt", Description: "Debts"},
 	{Name: "nt", Description: "Notes"},
 	{Name: "ct", Description: "Categories"},
 	{Name: "help", Description: "Show the commands"},
@@ -90,6 +92,7 @@ const botCommandsHelp = `<b>Finux</b>
 /sc  Scheduled transactions
 /bg  Budgets
 /gl  Goals
+/debt  Debts
 /nt  Notes
 /ct  Categories
 /cancel  Stop the current question
@@ -394,7 +397,11 @@ func (b *bot) command(ctx context.Context, user, chat int64, args []string, text
 			return
 		}
 		key := b.ask(question{user: user, args: append(args, "--yes"), text: text})
-		b.send(ctx, chat, "This deletes data and you cannot get it back:\n<code>"+html.EscapeString(text)+"</code>",
+		prompt := "This deletes data and you cannot get it back:"
+		if args[0] == "debt" {
+			prompt = "Confirm this debt change:"
+		}
+		b.send(ctx, chat, prompt+"\n<code>"+html.EscapeString(text)+"</code>",
 			[]telegram.Button{{Text: "Confirm", Data: "yes:" + key}, {Text: "Cancel", Data: "no:" + key}})
 		return
 	}
