@@ -17,8 +17,7 @@ type Filter struct {
 	// Virtual is "yes" for the transactions made with a virtual card
 	// and "no" for the other ones. The start of the word is enough.
 	Virtual string
-	// OffLimit is "yes" for the transactions outside the limit of the
-	// credit card and "no" for the other ones, in the same way.
+	// OffLimit accepts a mode or the legacy yes and no filters.
 	OffLimit string
 	// Timing is a timing of a transaction with a due date: on_time, late
 	// or early.
@@ -53,6 +52,20 @@ func virtualWord(virtual bool) string {
 	return "no"
 }
 
+func (f Filter) matchOffLimit(v View) bool {
+	want := strings.ToLower(f.OffLimit)
+	switch want {
+	case "":
+		return true
+	case "y", "ye", "yes":
+		return v.OutsideLimit()
+	case "n", "no":
+		return !v.OutsideLimit()
+	default:
+		return f.same(v.LimitMode(), want)
+	}
+}
+
 // Match reports whether the filter selects the transaction.
 func (f Filter) Match(v View) bool {
 	switch {
@@ -62,7 +75,7 @@ func (f Filter) Match(v View) bool {
 		f.Type != "" && !f.same(v.Type, f.Type),
 		f.Goal != "" && (v.Goal == nil || !f.same(v.Goal.Code, f.Goal)),
 		f.Virtual != "" && strings.HasPrefix(virtualWord(!v.Virtual), strings.ToLower(f.Virtual)),
-		f.OffLimit != "" && strings.HasPrefix(virtualWord(!v.OffLimit), strings.ToLower(f.OffLimit)),
+		!f.matchOffLimit(v),
 		f.Timing != "" && !f.same(v.Timing, f.Timing),
 		!strings.HasPrefix(v.Date, f.Period),
 		f.Mine && f.Account == "" && !v.Account.Mine():

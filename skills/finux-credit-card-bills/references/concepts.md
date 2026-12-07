@@ -168,10 +168,8 @@ installments.
   To read all the parts, filter `transaction_list` by the title and keep
   the transactions with that `installment_id`.
 - On a credit card, each part goes to the bill after the one before: the
-  first part to the bill of its date, the second to the next bill. All the
-  parts count in `used` from the first day, so the limit goes down by the
-  total. A purchase with `off_limit` is the exception: a part counts
-  in `used` only from the day its bill is the current one.
+  first part to the bill of its date, the second to the next bill. The
+  purchase's `off_limit_mode` determines when its parts count in `used`.
 - On an account, a part changes the balance on its date.
 - Each part counts by itself in the totals and in the budgets, in the
   month of its date. So a purchase of 1200 in 10 parts is an expense of 120
@@ -190,7 +188,7 @@ installments.
 
 - With `next` or `all`, a title, a description, a type, a category, tags,
   a goal, an account and `virtual` go to each part of the scope.
-- `off_limit` belongs to the purchase: with any scope, also `one`, the
+- `off_limit_mode` belongs to the purchase: with any scope, also `one`, the
   change goes to all the parts, also to a part in a paid bill.
 - With `next` or `all`, `value` is the new total of the parts of the
   scope, divided again, and `installment_value` is the new amount of each
@@ -226,22 +224,18 @@ transactions go to bills.
   2026-11-10 goes to the bill `2026-12` (closes 2026-11-25, due
   2026-12-05); a purchase on 2026-11-26 goes to the bill `2027-01`.
 - New closing and due days apply only to the bills that do not exist yet.
-- `used` is the total of the bills that are not paid, also the future
-  bills that hold the parts of a purchase in installments. `available` is
-  the limit less `used`.
-- A transaction with `off_limit: true` does not use the limit while its
-  bill is a future one, for example a purchase in installments that the
-  shop finances through the card: the bank takes each part from the limit
-  when its bill comes. It is in its bill, in `spent` and `total` of the
-  bill and in the payment. It counts in `used` and `available` when its
-  bill is the current one or an older one that is not paid, and not when
-  its bill is after the current one. The field `off_limit` of the card is
-  the total of these transactions in the bills after the current one. Set
-  `off_limit` only when the user tells that a purchase does not use the
-  limit. Only a transaction of a credit card can have it.
-- When a bill is paid in part, the rest goes to `carried` of the next
-  bill. `carried` counts in `used` in full, also the part that came from
-  a transaction with `off_limit`.
+- `used` is the outstanding amount that consumes the credit limit.
+  `available` is the limit less `used`.
+- `off_limit_mode` is `none` by default. Unpaid amounts in this mode use
+  credit in every bill. Amounts marked `future_only` start to use credit
+  when their bill becomes current. Amounts marked `always` never use
+  credit. All modes count toward bill totals, expenses, and budgets.
+- Set a mode other than `none` only when the user specifies it for a
+  credit card transaction. Use the same mode on a refund to reverse the
+  original purchase's effect on the limit.
+- A partial payment sends the unpaid balance to `carried` in the next
+  bill. For credit usage, the payment covers the limit-consuming balance
+  first. Any remaining `always` balance stays excluded.
 
 A bill has one status:
 
@@ -512,10 +506,10 @@ transaction is not in the balance yet; `cleared` for the others), `tags`
 - a transfer: `account`, `pair_id` and `other_account`.
 
 A purchase made with a virtual card of a credit card also has `virtual`
-(`true`); the other transactions do not have the field. A transaction
-of a credit card that does not use the limit has `off_limit` (`true`) in
-the same way. A transaction
-linked to a goal also has `goal` (code). A part of a
+(`true`); the other transactions do not have the field. Transactions
+include `off_limit_mode`. The legacy `off_limit` field is true for both
+off-limit modes and omitted for `none`. A transaction linked to a goal
+also has `goal` (code). A part of a
 transaction in installments also has `installment`, `installments` and
 `installment_id`. A transaction that a schedule created also has
 `schedule` (code). A transaction with a planned date also has `due_date`,
@@ -533,17 +527,19 @@ that the call created or changed.
 
 **Credit card:** `id`, `code`, `name`, `description`, `color`, `currency`,
 `archived`, `owner` (empty for a credit card of the user), `limit`, `used`,
-`available`, `off_limit` (the total outside the limit in the bills after
-the current one; `used` does not count it), `closing_day`, `due_day`.
+`available`, `off_limit` (the outstanding amount excluded from `used`),
+`permanent_off_limit` (the portion excluded in every cycle),
+`closing_day`, `due_day`.
 
 **Bill:** `period` (`YYYY-MM`), `closes_on`, `due_on`, `status`, `carried`,
 `spent`, `total`. A paid bill also has `paid_on`, `paid`, `remaining` (the
 value that went to the next bill) and `payment_id`. The open bill of
 `credit_card_show` also has `transactions`, and `virtual_total` when it has
 purchases made with a virtual card: the sum of these purchases, positive
-as `spent` is. A bill with transactions outside the limit also has
-`off_limit`: the part of `total` with the mark. It uses the limit when
-the bill is not a future one.
+as `spent` is. When nonzero, `off_limit` gives the net amount of the bill's
+own transactions marked `future_only` or `always`, and
+`permanent_off_limit` gives the net amount marked `always`. The card-level
+totals include outstanding balances carried from earlier bills.
 
 **Goal:** `id`, `code`, `title`, `description`, `type`, `currency`,
 `archived`, `target`, `progress`, `remaining`, `percent`, `status`,

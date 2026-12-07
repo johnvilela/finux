@@ -48,7 +48,7 @@ in one line each before the draft.
 | `description` | Details that do not fit the title. Usually empty |
 | `goal` | Only when the user says the money is for a goal. See below |
 | `virtual` | `true` only for a purchase on a credit card that the user says was made with a virtual card |
-| `off_limit` | `true` only for a purchase on a credit card that the user says does not use the limit of the card |
+| `off_limit_mode` | Use `future_only` or `always` only when the user specifies when a purchase stays outside a credit card limit. Default: `none` |
 | `installments` | Only for a purchase or an income in monthly parts. See below |
 
 **Title.** The title must be a name the user can read later. When the
@@ -185,9 +185,8 @@ the new balance of the account (`account_show`), or for a credit card the
 bill it went to (`bill` in the result) and the new total of that bill.
 For installments, the result has all the parts in `transactions`: report
 the ids of the first and the last part, the amount of each part, the bill
-of the first part and the month of the last one. On a credit card, tell
-the user that the limit in use went up by the total, or only by the part
-in the current bill for a purchase with `off_limit`. For a transaction
+of the first part and the month of the last one. Use `credit_card_show`
+to report the limit in use after the purchase. For a transaction
 with a goal, also report the new progress of the goal (`goal_show`). When the result has `budget_warnings`, report the
 `message` of each one: the transaction left a budget near or over its
 limit. Do not link a transaction to a budget: it counts by its category.

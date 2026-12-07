@@ -1358,3 +1358,20 @@ func TestMCPOtherPersons(t *testing.T) {
 	h.want(h.ok("credit_card_edit", map[string]any{"credit_card": "MANA", "owner": ""}), "", "credit_card", "owner")
 	h.want(h.ok("transaction_list", nil), "3", "total")
 }
+
+func TestMCPPermanentOffLimit(t *testing.T) {
+	h := newMCPHome(t)
+	h.ok("credit_card_add", map[string]any{"name": "Visa Gold", "currency": "BRL", "limit": "5000", "closing_day": 25, "due_day": 5, "code": "visa"})
+	h.ok("budget_add", map[string]any{"title": "Food", "limit": "800", "currency": "BRL", "categories": "FOOD", "every": "month", "code": "FOOD"})
+	h.ok("transaction_add", map[string]any{"title": "Market", "value": "100", "account": "VISA", "category": "FOOD"})
+	h.want(h.ok("transaction_add", map[string]any{"title": "Repair", "value": "500", "account": "VISA", "category": "FOOD", "off_limit_mode": "always"}), "always", "transaction", "off_limit_mode")
+	h.want(h.ok("transaction_list", map[string]any{"off_limit_mode": "always"}), "1", "total")
+	h.want(h.ok("transaction_list", map[string]any{"off_limit": true}), "1", "total")
+	card := h.ok("credit_card_show", map[string]any{"credit_card": "VISA"})
+	h.want(card, "10000", "credit_card", "used", "minor")
+	h.want(card, "490000", "credit_card", "available", "minor")
+	h.want(card, "50000", "credit_card", "permanent_off_limit", "minor")
+	h.want(card, "60000", "open_bill", "total", "minor")
+	h.want(h.ok("budget_show", map[string]any{"budget": "FOOD"}), "60000", "budget", "current", "spent", "minor")
+	h.want(h.ok("transaction_edit", map[string]any{"id": 2, "off_limit_mode": "none"}), "none", "transaction", "off_limit_mode")
+}

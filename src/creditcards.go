@@ -75,8 +75,9 @@ func creditCardsHelp() string {
 Without options, add and edit open a form.
 Without a code or id, the commands open a selector.
 
-To add a purchase, use 'finux tx add --account <code of the card>'. A credit
-card has expenses (purchases) and incomes (refunds), no transfers.
+To add a purchase, use 'finux tx add --account <code of the card>'. Use
+--off-limit-mode always for a purchase that never uses the credit limit.
+A credit card has expenses (purchases) and incomes (refunds), no transfers.
 
 Each transaction goes to a bill. A transaction on or before the closing day
 goes to the bill that closes in that month; a later one goes to the next bill.
@@ -86,7 +87,8 @@ date, then closed until its due date, then late, until you pay it.
 A payment is a transaction of the type payment in the account. With a value
 smaller than the total, the bill is paid and the remaining value goes to the
 next bill. A paid bill is locked: to change its transactions, delete its
-payment first ('finux cc unpay' or 'finux tx delete' of the payment).
+payment first ('finux cc unpay' or 'finux tx delete' of the payment). Changes
+to the off-limit mode can be made while the bill stays paid.
 
 New closing and due days apply to the bills that do not exist yet.
 A permanent delete keeps each payment in its account, as an expense of the

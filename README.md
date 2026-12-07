@@ -506,9 +506,9 @@ Finux creates one transaction for each part.
   later, on the same day; a short month uses its last day.
 - `--from 4` is for a purchase that is already in progress: Finux creates the
   parts 4 to the last one, and `--date` is the date of part 4.
-- On a credit card, each part goes to the bill after the one before. All the
-  parts use the limit of the card from the first day, unless the purchase is
-  [outside the limit](#transactions-outside-the-limit).
+- On a credit card, each part goes to the bill after the one before.
+  The purchase's [credit limit mode](#transactions-outside-the-limit)
+  determines when each part uses credit.
 - On an account, a part changes the balance on its date.
 - Each part counts in the budgets and in `finux resume` in the month of its
   date.
@@ -555,7 +555,7 @@ and create a new one.
 ./bin/finux tx --account INTER
 ./bin/finux tx --type expense
 ./bin/finux tx --virtual              # made with a virtual card; --virtual=false gives the others
-./bin/finux tx --off-limit            # outside the limit of a credit card; --off-limit=false gives the others
+./bin/finux tx --off-limit-mode always # permanent off-limit transactions
 ./bin/finux tx --all                  # also the transactions of other persons
 ```
 
@@ -645,35 +645,39 @@ installments, all the parts have the mark.
 
 ### Transactions outside the limit
 
-Some purchases do not take their full value from the limit of the card, for
-example a purchase in installments that the shop finances through the card:
-the bank takes each part from the limit only when its bill comes. Add
-`--off-limit`:
+Set the credit limit mode on a credit card purchase.
+
+| Mode | When the unpaid amount uses credit |
+| --- | --- |
+| `none` (default) | In every bill, including future bills |
+| `future_only` | Once the bill becomes current |
+| `always` | Never |
 
 ```sh
-./bin/finux tx add --title "Car repair" --value 1200 --account VISA --category TRANS --installments 10 --off-limit
-./bin/finux tx edit 7 --off-limit=false   # take the mark away
-./bin/finux tx --off-limit                # only these transactions
+./bin/finux tx add --title "Car repair" --value 1200 --account VISA --category TRANS --installments 10 --off-limit-mode always
+./bin/finux tx edit 7 --off-limit-mode none
+./bin/finux tx list --off-limit-mode always
 ```
 
-- The transaction stays in its bill, in the total of the bill and in the
-  payment.
-- A part in the current bill, or in an older bill that is not paid, uses the
-  limit. A part in a bill after the current one does not: `Used` and
-  `Available` of the card leave it out.
-- `finux cc VISA` shows `Off limit`: the total of these transactions in the
-  bills after the current one. The lists show `[off limit]` after the title.
-- The mark belongs to the purchase. A change of the mark of one part goes to
-  all the parts, with or without `--all` or `--next`, also when a part is in
-  a paid bill.
-- The form of `tx add` has the field `Off limit` when the account is a credit
-  card, and the search of the interactive list reads `offlimit:yes` and
-  `offlimit:no`.
-- Only a transaction of a credit card can have the mark: one that goes to an
-  account loses it.
-- When you pay a bill in part, the rest goes to the next bill and uses the
-  limit in full, also the part that came from a transaction outside the
-  limit.
+- Use `Off limit` in the terminal form. In the interactive list, search for
+  `offlimit:none`, `offlimit:future_only`, or `offlimit:always`.
+- In MCP, pass `off_limit_mode` to `transaction_add`, `transaction_edit`,
+  or `transaction_list`.
+- The mode applies to every installment. You can change it from any
+  installment, including one in a paid bill.
+- Bill totals, payments, expenses, budgets, and reports include purchases
+  in all three modes. `finux cc VISA` shows the total excluded from credit
+  usage and its permanent portion.
+- When you pay part of a bill, Finux applies the payment to its
+  limit-consuming balance first for credit limit calculations. Any
+  remaining `always` balance stays excluded when it carries to the next
+  bill. Use the same mode on a refund to reverse the original purchase's
+  effect on the limit.
+- Run `finux init` after upgrading. It converts existing true marks to
+  `future_only` and false marks to `none`. The old CLI flag and MCP
+  boolean still work for writes. On lists, true selects both off-limit
+  modes and false selects `none`. The interactive search also accepts
+  `offlimit:yes` and `offlimit:no`.
 
 ### Bills
 
@@ -719,7 +723,8 @@ Finux does not calculate interest.
 A paid bill is locked: Finux refuses a new transaction in it, and a change or
 a delete of one of its transactions. To change them, delete the payment first
 with `finux cc unpay` or with `finux tx delete` of the payment transaction.
-The bill opens again and the carried value comes back. A payment cannot be
+The bill opens again and the carried value comes back. You can change a
+purchase's off-limit mode while the bill stays paid. A payment cannot be
 edited.
 
 ### Archive and delete

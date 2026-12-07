@@ -88,12 +88,10 @@ Check each of these and report the ones that are true, in this order:
    the user that the bank charges interest that Finux does not
    calculate.
 4. **Limit in use:** `used` divided by `limit` for each card. Warn above
-   70%, and above 90% say that the next purchases can be refused. `used`
-   counts all the parts of the purchases in installments, also the ones
-   in future bills: say how much of `used` is parts to come. `used` does
-   not count the parts to come of the purchases with `off_limit`: when
-   `off_limit` of the card is not zero, say that this value is debt in
-   the future bills but not in the limit.
+   70%, and above 90% say that the next purchases can be refused. Use `used`
+   from the card. When `off_limit` is nonzero, report that amount as
+   outstanding debt outside the limit and give its `permanent_off_limit`
+   portion.
 5. **Negative accounts:** each account with a balance below zero.
 6. **Installments to come:** read `transaction_list` with `date` of each
    of the next three months. The transactions with `installment` are

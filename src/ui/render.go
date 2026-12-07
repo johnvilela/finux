@@ -307,9 +307,16 @@ func titled(view transaction.View) string {
 	return marked(title, view)
 }
 
-// offLimitMark shows that a transaction does not use the limit of its
-// credit card.
-const offLimitMark = "[off limit]"
+func offLimitText(view transaction.View) string {
+	switch view.LimitMode() {
+	case card.OffLimitAlways:
+		return "off limit: always"
+	case card.OffLimitFutureOnly:
+		return "off limit"
+	default:
+		return ""
+	}
+}
 
 // marked adds the mark of a virtual card and the mark of a transaction
 // outside the limit to a title.
@@ -317,8 +324,8 @@ func marked(title string, view transaction.View) string {
 	if view.Virtual {
 		title += " " + virtualMark
 	}
-	if view.OffLimit {
-		title += " " + offLimitMark
+	if mark := offLimitText(view); mark != "" {
+		title += " [" + mark + "]"
 	}
 	return title
 }
@@ -437,8 +444,8 @@ func TransactionCard(view transaction.View, plain bool, sink ...RecordSink) stri
 		if view.Virtual {
 			fields = append(fields, [2]string{"Virtual", "yes"})
 		}
-		if view.OffLimit {
-			fields = append(fields, [2]string{"Off limit", "yes"})
+		if view.CardID != 0 {
+			fields = append(fields, [2]string{"Off limit", view.LimitMode()})
 		}
 		if view.Tags != "" {
 			fields = append(fields, [2]string{"Tags", view.Tags})
@@ -530,8 +537,8 @@ func TransactionCard(view transaction.View, plain bool, sink ...RecordSink) stri
 	if view.Virtual {
 		lines = append(lines, row("Virtual", "yes"))
 	}
-	if view.OffLimit {
-		lines = append(lines, row("Off limit", "yes"))
+	if view.CardID != 0 {
+		lines = append(lines, row("Off limit", view.LimitMode()))
 	}
 	if view.Status != "" {
 		lines = append(lines, row("Status", view.Status))

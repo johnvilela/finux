@@ -249,7 +249,7 @@ func TestLedgerMarksAVirtualCard(t *testing.T) {
 
 func TestLedgerMarksATransactionOutsideTheLimit(t *testing.T) {
 	views := sampleTransactions()
-	views[0].OffLimit = true
+	views[0].OffLimitMode = "future_only"
 	var model tea.Model = NewLedger("Transactions", views, "2026-12-31")
 	if view := ledgerView(t, model); !strings.Contains(view, "▼ Weekly market off limit") || strings.Contains(view, "Salary off limit") {
 		t.Fatalf("view does not mark the transaction outside the limit:\n%s", view)
@@ -377,5 +377,15 @@ func TestLedgerTotalsLeaveFutureOut(t *testing.T) {
 	}
 	if view := ledgerView(t, NewLedger("Transactions", views, "2027-06-01")); strings.Contains(view, "upcoming") || !strings.Contains(view, "out R$ 40,00") {
 		t.Errorf("totals without a future transaction:\n%s", view)
+	}
+}
+
+func TestLedgerFiltersPermanentOffLimit(t *testing.T) {
+	views := sampleTransactions()
+	views[0].OffLimitMode = "always"
+	views[1].OffLimitMode = "future_only"
+	model := send(t, NewLedger("Transactions", views, "2026-12-31"), text("offlimit:always")...)
+	if view := ledgerView(t, model); !strings.Contains(view, "Weekly market off limit: always") || strings.Contains(view, "Salary") {
+		t.Fatalf("permanent off-limit filter:\n%s", view)
 	}
 }

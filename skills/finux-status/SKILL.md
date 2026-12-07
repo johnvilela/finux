@@ -143,7 +143,8 @@ total of the pace, name it and give the pace also without it.
 - **Limit in use:** for each credit card, `used`, `available` and `used`
   ÷ `limit` in percent. Warn above 70%. Above 90%, say that the next
   purchases can be refused. When `off_limit` of the card is not zero,
-  say that this value is debt in the future bills but not in the limit.
+  report the amount still payable outside the limit. When
+  `permanent_off_limit` is nonzero, give that portion.
 - **Notes:** the title and the reminder date of each note that is due.
 
 ### 8. Answer

@@ -205,7 +205,7 @@ func TestSetupDatabaseAddsTheVirtualCardColumn(t *testing.T) {
 	}
 }
 
-func TestSetupDatabaseAddsTheOffLimitColumn(t *testing.T) {
+func TestSetupDatabaseAddsTheOffLimitModeColumn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "finux.db")
 	if _, err := setupDatabase(path); err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func TestSetupDatabaseAddsTheOffLimitColumn(t *testing.T) {
 	}
 	// A database from before the transactions outside the limit has no
 	// column for the mark.
-	if err := db.Migrator().DropColumn(&transaction.Transaction{}, "off_limit"); err != nil {
+	if err := db.Migrator().DropColumn(&transaction.Transaction{}, "off_limit_mode"); err != nil {
 		t.Fatal(err)
 	}
 	if transactionsReady(db) {
@@ -304,5 +304,60 @@ func TestSetupDatabaseAddsTheOwnerColumns(t *testing.T) {
 	var mine int64
 	if err := db.Table("accounts").Where("owner = ''").Count(&mine).Error; err != nil || mine != 1 {
 		t.Fatalf("accounts with an empty owner = %d, %v", mine, err)
+	}
+}
+
+func TestSetupDatabaseMigratesOffLimitModes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "finux.db")
+	if _, err := setupDatabase(path); err != nil {
+		t.Fatal(err)
+	}
+	db, err := storage.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDatabase(db)
+	for _, sql := range []string{
+		"ALTER TABLE transactions DROP COLUMN off_limit_mode",
+		"ALTER TABLE transactions ADD COLUMN off_limit numeric",
+		"INSERT INTO transactions (id, off_limit, amount, date, bill_id) VALUES (1, true, -100, '2026-11-17', 9), (2, false, -200, '2026-11-18', 9), (3, NULL, -300, '2026-11-19', 9)",
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if transactionsReady(db) {
+		t.Fatal("legacy database is ready before migration")
+	}
+	if _, err := setupDatabase(path); err != nil {
+		t.Fatal(err)
+	}
+	migrated, err := storage.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDatabase(migrated)
+	if !transactionsReady(migrated) || migrated.Migrator().HasColumn("transactions", "off_limit") {
+		t.Fatal("the legacy column was not replaced")
+	}
+	var before []transaction.Transaction
+	if err := migrated.Order("id").Find(&before).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, mode := range []string{"future_only", "none", "none"} {
+		row := before[i]
+		if row.OffLimitMode != mode || row.Amount != -100*int64(i+1) || row.BillID != 9 || row.Date != []string{"2026-11-17", "2026-11-18", "2026-11-19"}[i] {
+			t.Fatalf("migrated row = %+v", row)
+		}
+	}
+	if err := migrated.Exec("UPDATE transactions SET off_limit_mode = 'none' WHERE id = 1").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setupDatabase(path); err != nil {
+		t.Fatal(err)
+	}
+	var mode string
+	if err := migrated.Raw("SELECT off_limit_mode FROM transactions WHERE id = 1").Scan(&mode).Error; err != nil || mode != "none" {
+		t.Fatalf("after second init, mode = %q, error = %v", mode, err)
 	}
 }

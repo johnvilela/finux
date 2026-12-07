@@ -195,8 +195,7 @@ const carriedLabel = "Carried from the bill before"
 // virtualLabel names the total of the transactions of a virtual card.
 const virtualLabel = "Virtual card"
 
-// offLimitLabel names the total of the transactions outside the limit
-// of a card.
+// offLimitLabel names the outstanding amount excluded from the credit limit.
 const offLimitLabel = "Off limit"
 
 // CardDetailsView renders the details of one credit card and the
@@ -223,6 +222,12 @@ func CardDetailsView(details CardDetails, plain bool, sink ...RecordSink) string
 	if current.OffLimit != 0 {
 		fields = slices.Insert(fields, 5, [2]string{offLimitLabel, money.Format(current.OffLimit, current.Currency)})
 	}
+	labelWidth := 11
+	if current.PermanentOffLimit != 0 {
+		const label = "Permanent off limit"
+		fields = slices.Insert(fields, 5, [2]string{label, money.Format(current.PermanentOffLimit, current.Currency)})
+		labelWidth = len(label) + 1
+	}
 	if !current.Mine() {
 		fields = slices.Insert(fields, 1, [2]string{"Owner", current.Owner})
 	}
@@ -235,7 +240,7 @@ func CardDetailsView(details CardDetails, plain bool, sink ...RecordSink) string
 	}
 	lines = append(lines, "")
 	for _, field := range fields {
-		lines = append(lines, layout.field(11, field))
+		lines = append(lines, layout.field(labelWidth, field))
 	}
 	lines = append(lines, "")
 	for _, pending := range details.Pending {
@@ -334,6 +339,9 @@ func styledCardDetails(details CardDetails) string {
 	if current.OffLimit != 0 {
 		lines = append(lines, styleDim.Render(money.Format(current.OffLimit, current.Currency)+" outside the limit"))
 	}
+	if current.PermanentOffLimit != 0 {
+		lines = append(lines, styleDim.Render(money.Format(current.PermanentOffLimit, current.Currency)+" permanently off limit"))
+	}
 	lines = append(lines,
 		"",
 		styleDim.Render(strings.Repeat("─", width)),
@@ -370,8 +378,8 @@ func styledCardDetails(details CardDetails) string {
 		if room := textWidth - lipgloss.Width(text) - 1; view.Virtual && room >= len("virtual") {
 			text += " " + styleDim.Render("virtual")
 		}
-		if room := textWidth - lipgloss.Width(text) - 1; view.OffLimit && room >= len("off limit") {
-			text += " " + styleDim.Render("off limit")
+		if mark := offLimitText(view); mark != "" && textWidth-lipgloss.Width(text)-1 >= len(mark) {
+			text += " " + styleDim.Render(mark)
 		}
 		if room := textWidth - lipgloss.Width(text) - 2; view.Tags != "" && room > 3 {
 			text += "  " + styleDim.Render(cut(view.Tags, room))

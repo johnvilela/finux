@@ -138,70 +138,82 @@ func (s *Store) Find(reference string, includeArchived bool) (Card, error) {
 // package gives it its clock, which FINUX_TODAY can replace.
 var Clock = func() string { return time.Now().Format(isoDate) }
 
-// usage fills the Used and the OffLimit of cards from their bills that
-// are not paid. A transaction outside the limit does not count in Used
-// while its bill is a future one: the bank takes each part from the
-// limit when its bill becomes the current one. OffLimit is the total of
-// these transactions in the future bills. A value carried from a paid
-// bill counts in Used in full.
+// usage fills credit usage from unpaid bills and follows the carry chain
+// of paid bills to preserve the mode of any balance still outstanding.
 func (s *Store) usage(cards []Card) error {
 	if len(cards) == 0 {
 		return nil
 	}
+	byID := make(map[uint]*Card, len(cards))
+	var ids []uint
+	for i := range cards {
+		ids = append(ids, cards[i].ID)
+		byID[cards[i].ID] = &cards[i]
+	}
 	var bills []Bill
-	if err := s.db.Where("paid_on = ''").Find(&bills).Error; err != nil {
+	if err := s.db.Where("card_id IN ? AND (paid_on = '' OR carried_to > 0)", ids).Order("period").Find(&bills).Error; err != nil {
 		return err
 	}
 	if err := s.spent(bills); err != nil {
 		return err
 	}
 	today := Clock()
-	current := map[uint]string{}
-	for _, card := range cards {
-		current[card.ID], _, _ = card.Cycle(today)
-	}
-	used, offLimit := map[uint]int64{}, map[uint]int64{}
+	carried := map[uint]int64{}
 	for _, bill := range bills {
-		used[bill.CardID] += bill.Total()
-		if period, known := current[bill.CardID]; known && bill.Period > period {
-			used[bill.CardID] -= bill.OffLimit
-			offLimit[bill.CardID] += bill.OffLimit
+		permanent := bill.PermanentOffLimit + carried[bill.ID]
+		if bill.IsPaid() {
+			// Payments cover the limit-consuming balance first. A net
+			// credit carries its signed excluded amount without a payment.
+			limitBalance := max(0, bill.Total()-permanent)
+			permanent -= max(0, bill.Paid-limitBalance)
+			carried[bill.CarriedTo] += permanent
+			continue
 		}
-	}
-	for i := range cards {
-		cards[i].Used, cards[i].OffLimit = used[cards[i].ID], offLimit[cards[i].ID]
+		owner := byID[bill.CardID]
+		excluded := permanent
+		current, _, _ := owner.Cycle(today)
+		if bill.Period > current {
+			excluded += bill.OffLimit - bill.PermanentOffLimit
+		}
+		owner.Used += bill.Total() - excluded
+		owner.OffLimit += excluded
+		owner.PermanentOffLimit += permanent
 	}
 	return nil
 }
 
-// spent fills the Spent and the OffLimit of bills from the transactions
-// of the cards. The transactions table belongs to the transaction
-// package; a database from before that package does not have it, and an
-// older database does not have the off_limit column.
+// spent fills the transaction totals of the bills. The transactions table
+// belongs to the transaction package and can be absent in an old database.
 func (s *Store) spent(bills []Bill) error {
 	if len(bills) == 0 || !s.db.Migrator().HasTable("transactions") {
 		return nil
 	}
-	var sums []struct {
-		BillID   uint
-		Total    int64
-		OffLimit int64
+	type sums struct {
+		BillID            uint
+		Total             int64
+		OffLimit          int64
+		PermanentOffLimit int64
 	}
+	var rows []sums
 	columns := "bill_id, -SUM(amount) AS total"
-	if s.db.Migrator().HasColumn("transactions", "off_limit") {
+	if s.db.Migrator().HasColumn("transactions", "off_limit_mode") {
+		columns += ", -SUM(CASE WHEN off_limit_mode IN ('future_only', 'always') THEN amount ELSE 0 END) AS off_limit"
+		columns += ", -SUM(CASE WHEN off_limit_mode = 'always' THEN amount ELSE 0 END) AS permanent_off_limit"
+	} else if s.db.Migrator().HasColumn("transactions", "off_limit") {
 		columns += ", -SUM(CASE WHEN off_limit THEN amount ELSE 0 END) AS off_limit"
 	}
 	err := s.db.Table("transactions").Select(columns).
-		Where("card_id <> 0").Group("bill_id").Scan(&sums).Error
+		Where("card_id <> 0").Group("bill_id").Scan(&rows).Error
 	if err != nil {
 		return err
 	}
-	totals := map[uint][2]int64{}
-	for _, sum := range sums {
-		totals[sum.BillID] = [2]int64{sum.Total, sum.OffLimit}
+	totals := make(map[uint]sums, len(rows))
+	for _, row := range rows {
+		totals[row.BillID] = row
 	}
 	for i := range bills {
-		bills[i].Spent, bills[i].OffLimit = totals[bills[i].ID][0], totals[bills[i].ID][1]
+		total := totals[bills[i].ID]
+		bills[i].Spent, bills[i].OffLimit, bills[i].PermanentOffLimit = total.Total, total.OffLimit, total.PermanentOffLimit
 	}
 	return nil
 }

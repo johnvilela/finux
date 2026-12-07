@@ -37,8 +37,7 @@ const (
 	// TxVirtual tells that the person paid with a virtual card. The form
 	// shows it only for a credit card.
 	TxVirtual
-	// TxOffLimit tells that the transaction does not use the limit of the
-	// credit card. The form shows it only for a credit card.
+	// TxOffLimit selects when the transaction uses the credit limit.
 	TxOffLimit
 	TxTo
 	TxReceived
@@ -51,6 +50,8 @@ const (
 	TxDescription
 	txFieldCount
 )
+
+var offLimitModes = []string{card.OffLimitNone, card.OffLimitFutureOnly, card.OffLimitAlways}
 
 var txLabels = [txFieldCount]string{"Type", "Title", "Value", "Installments", "Account", "Virtual card", "Off limit", "To account", "Received", "Category", "Goal", "Date", "Tags", "Description"}
 
@@ -108,9 +109,8 @@ type TransactionForm struct {
 	goals      []goal.Goal
 	goalID     uint
 	// virtual is the mark of a virtual card. It counts only for a card.
-	virtual bool
-	// offLimit is the mark of a transaction outside the limit of a card.
-	offLimit bool
+	virtual  bool
+	offLimit string
 	tags     []string
 	types    []string
 	hidden   [txFieldCount]bool
@@ -138,7 +138,7 @@ func NewTransactionForm(options TransactionFormOptions) TransactionForm {
 	f := TransactionForm{
 		title: title, initial: options.Initial, edit: options.Edit,
 		accounts: slices.Clone(options.Accounts), categories: options.Categories, tags: options.Tags,
-		goals: options.Goals, goalID: options.Initial.GoalID, virtual: options.Initial.Virtual, offLimit: options.Initial.OffLimit,
+		goals: options.Goals, goalID: options.Initial.GoalID, virtual: options.Initial.Virtual, offLimit: options.Initial.OffLimitMode,
 		accountID: options.Initial.AccountID, toID: options.Initial.ToAccountID, categoryID: options.Initial.CategoryID,
 		help: help.New(), width: formWidth,
 	}
@@ -346,7 +346,7 @@ func (f TransactionForm) Value(field TxField) string {
 	case TxVirtual:
 		return yesNo(f.virtual)
 	case TxOffLimit:
-		return yesNo(f.offLimit)
+		return offLimitModes[f.offLimitIndex()]
 	case TxGoal:
 		for _, current := range f.goals {
 			if current.ID == f.goalID {
@@ -397,8 +397,9 @@ func (f TransactionForm) Draft() transaction.Draft {
 	draft.GoalID = f.goalID
 	// Only a credit card has virtual cards and a limit.
 	draft.Virtual = f.virtual && isCard(f.accountID)
-	draft.OffLimit = f.offLimit && isCard(f.accountID)
+	draft.OffLimitMode = ""
 	if isCard(f.accountID) {
+		draft.OffLimitMode = offLimitModes[f.offLimitIndex()]
 		draft.AccountID, draft.CardID = 0, f.accountID-cardOffset
 	}
 	draft.Value, _ = f.amount(TxValue, f.accountID)
@@ -627,12 +628,9 @@ func (f *TransactionForm) choose(press tea.KeyPressMsg) {
 			f.virtual = next == 1
 		}
 	case TxOffLimit:
-		position := 0
-		if f.offLimit {
-			position = 1
-		}
-		if next := cycle([][2]string{{"no", ""}, {"yes", ""}}, position, press); next >= 0 {
-			f.offLimit = next == 1
+		labels := [][2]string{{card.OffLimitNone, ""}, {card.OffLimitFutureOnly, ""}, {card.OffLimitAlways, ""}}
+		if next := cycle(labels, f.offLimitIndex(), press); next >= 0 {
+			f.offLimit = offLimitModes[next]
 		}
 	case TxTo:
 		f.toID = pickAccount(f.destinations(), f.toID, press)
@@ -669,6 +667,10 @@ func pickAccount(accounts []account.Account, id uint, press tea.KeyPressMsg) uin
 		return ids[next]
 	}
 	return id
+}
+
+func (f *TransactionForm) offLimitIndex() int {
+	return max(0, slices.Index(offLimitModes, f.offLimit))
 }
 
 // cycle returns the index of a list of choices after a key. Left and
@@ -796,11 +798,7 @@ func (f TransactionForm) row(field TxField, focused bool) string {
 		}
 		return label + pills([]string{"no", "yes"}, selected, focused)
 	case TxOffLimit:
-		selected := 0
-		if f.offLimit {
-			selected = 1
-		}
-		return label + pills([]string{"no", "yes"}, selected, focused)
+		return label + pills(offLimitModes, f.offLimitIndex(), focused)
 	case TxCategory:
 		choices := f.choices()
 		position := slices.IndexFunc(choices, func(c category.Category) bool { return c.ID == f.categoryID })

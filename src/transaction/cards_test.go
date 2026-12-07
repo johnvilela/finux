@@ -431,16 +431,16 @@ func TestOffLimitCard(t *testing.T) {
 	t.Setenv("FINUX_TODAY", "2026-11-17")
 	// Only a transaction in a credit card can have the mark.
 	inAccount := f.draft("Repair", Expense, "INTER", "OTHER", 100)
-	inAccount.OffLimit = true
+	inAccount.OffLimitMode = card.OffLimitFutureOnly
 	_, err := f.store.Create(inAccount)
 	wantError(t, "off limit in an account", err, "only a credit card transaction can be outside the limit")
 
 	f.create(t, f.purchase("Market", "VISA", "FOOD", 10000, "2026-11-17"))
 	// The purchase is in the bill after the current one.
 	draft := f.purchase("Repair", "VISA", "OTHER", 30000, "2026-11-26")
-	draft.OffLimit = true
+	draft.OffLimitMode = card.OffLimitFutureOnly
 	repair := f.create(t, draft)
-	if stored, err := f.store.Find(repair.ID); err != nil || !repair.OffLimit || !stored.OffLimit || !DraftOf(stored.Transaction).OffLimit {
+	if stored, err := f.store.Find(repair.ID); err != nil || repair.LimitMode() != card.OffLimitFutureOnly || stored.LimitMode() != card.OffLimitFutureOnly || DraftOf(stored.Transaction).OffLimitMode != card.OffLimitFutureOnly {
 		t.Fatalf("created = %+v, stored = %+v, %v", repair, stored, err)
 	}
 
@@ -462,17 +462,17 @@ func TestOffLimitCard(t *testing.T) {
 	// An edit keeps the mark, and can take it away.
 	next := DraftOf(repair)
 	next.Title = "Car repair"
-	if updated, err := f.store.Update(repair.ID, next); err != nil || !updated.OffLimit {
+	if updated, err := f.store.Update(repair.ID, next); err != nil || updated.LimitMode() != card.OffLimitFutureOnly {
 		t.Fatalf("update that keeps the mark = %+v, %v", updated, err)
 	}
-	next.OffLimit = false
+	next.OffLimitMode = card.OffLimitNone
 	if _, err := f.store.Update(repair.ID, next); err != nil {
 		t.Fatal(err)
 	}
 	if visa := f.visa(t); visa.Used != 40000 || visa.OffLimit != 0 {
 		t.Fatalf("after the mark is gone: used = %d, off limit = %d", visa.Used, visa.OffLimit)
 	}
-	next.OffLimit = true
+	next.OffLimitMode = card.OffLimitFutureOnly
 	if _, err := f.store.Update(repair.ID, next); err != nil {
 		t.Fatal(err)
 	}
@@ -496,13 +496,13 @@ func TestOffLimitInstallments(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("FINUX_TODAY", "2026-11-17")
 	draft := f.purchase("Car repair", "VISA", "OTHER", 120000, "2026-11-17")
-	draft.OffLimit, draft.Installments = true, 10
+	draft.OffLimitMode, draft.Installments = card.OffLimitFutureOnly, 10
 	car := f.parts(t, f.create(t, draft).ID)
 	marks := func(want bool) {
 		t.Helper()
 		for _, part := range f.parts(t, car[0].ID) {
-			if part.OffLimit != want {
-				t.Fatalf("part %d: off limit = %v, want %v", part.Part, part.OffLimit, want)
+			if part.OutsideLimit() != want {
+				t.Fatalf("part %d: off limit = %v, want %v", part.Part, part.OutsideLimit(), want)
 			}
 		}
 	}
@@ -528,7 +528,7 @@ func TestOffLimitInstallments(t *testing.T) {
 	// The mark is of the purchase: a change of one part goes to all the
 	// parts. A paid bill does not stop it.
 	change := DraftOf(car[0])
-	change.OffLimit = false
+	change.OffLimitMode = card.OffLimitNone
 	if _, err := f.store.Update(car[0].ID, change); err != nil {
 		t.Fatalf("change of the mark of a part in a paid bill: %v", err)
 	}
@@ -537,13 +537,13 @@ func TestOffLimitInstallments(t *testing.T) {
 		t.Fatalf("after the mark is gone: used = %d, off limit = %d", visa.Used, visa.OffLimit)
 	}
 	change = DraftOf(car[4])
-	change.OffLimit = true
+	change.OffLimitMode = card.OffLimitFutureOnly
 	if _, err := f.store.UpdateParts(car[4].ID, Next, change, Changed{OffLimit: true}); err != nil {
 		t.Fatal(err)
 	}
 	marks(true)
 	change = DraftOf(car[0])
-	change.OffLimit = false
+	change.OffLimitMode = card.OffLimitNone
 	if _, err := f.store.UpdateParts(car[0].ID, All, change, Changed{OffLimit: true}); err != nil {
 		t.Fatalf("change of the mark of all the parts, one in a paid bill: %v", err)
 	}
@@ -553,4 +553,98 @@ func TestOffLimitInstallments(t *testing.T) {
 	change.Title = "Changed"
 	_, err := f.store.Update(car[0].ID, change)
 	wantError(t, "title in a paid bill", err, "is paid")
+}
+
+func TestPermanentOffLimitPayments(t *testing.T) {
+	t.Setenv("FINUX_TODAY", "2026-11-17")
+	f := newFixture(t)
+	f.create(t, f.purchase("Market", "VISA", "FOOD", 150000, "2026-11-17"))
+	f.create(t, f.purchase("Furniture", "VISA", "SHOP", 120000, "2026-11-26"))
+	permanent := f.purchase("Repair", "VISA", "SHOP", 50000, "2026-11-17")
+	permanent.OffLimitMode = "always"
+	repair := f.create(t, permanent)
+	permanent.Value, permanent.Date = 30000, "2026-11-26"
+	f.create(t, permanent)
+
+	check := func(used, excluded int64) {
+		t.Helper()
+		visa := f.visa(t)
+		if visa.Used != used || visa.PermanentOffLimit != excluded || visa.Available() != 500000-used {
+			t.Fatalf("used = %d, excluded = %d, available = %d; want %d, %d, %d", visa.Used, visa.PermanentOffLimit, visa.Available(), used, excluded, 500000-used)
+		}
+	}
+	check(270000, 80000)
+	if bill := f.bill(t, repair.BillID); bill.Total() != 200000 {
+		t.Fatalf("current total = %d", bill.Total())
+	}
+
+	refund := f.purchase("Repair refund", "VISA", "OTHER", 5000, "2026-11-20")
+	refund.Type, refund.OffLimitMode = Income, "always"
+	f.create(t, refund)
+	check(270000, 75000)
+
+	if _, err := f.store.PayBill(repair.BillID, f.account["INTER"], 160000, "2026-11-26"); err != nil {
+		t.Fatal(err)
+	}
+	check(120000, 65000)
+	next := f.bill(t, f.bill(t, repair.BillID).CarriedTo)
+	if next.Carried != 35000 || next.Total() != 185000 {
+		t.Fatalf("next bill = %+v", next)
+	}
+	t.Setenv("FINUX_TODAY", "2026-12-26")
+	check(120000, 65000)
+	if _, err := f.store.PayBill(next.ID, f.account["INTER"], 0, "2026-12-26"); err != nil {
+		t.Fatal(err)
+	}
+	check(0, 0)
+}
+
+func TestPermanentOffLimitEditIncludesPaidInstallment(t *testing.T) {
+	t.Setenv("FINUX_TODAY", "2026-11-17")
+	f := newFixture(t)
+	draft := f.purchase("Repair", "VISA", "SHOP", 30000, "2026-11-17")
+	draft.Installments, draft.OffLimitMode = 3, "always"
+	first := f.create(t, draft)
+	parts := f.parts(t, first.ID)
+	for _, part := range parts {
+		if part.OffLimitMode != "always" {
+			t.Fatalf("installment = %+v", part)
+		}
+	}
+	if _, err := f.store.PayBill(first.BillID, f.account["INTER"], 2500, "2026-11-26"); err != nil {
+		t.Fatal(err)
+	}
+	edit := DraftOf(parts[1])
+	edit.OffLimitMode = "future_only"
+	if _, err := f.store.UpdateParts(parts[1].ID, Next, edit, Changed{OffLimit: true}); err != nil {
+		t.Fatal(err)
+	}
+	for i, part := range f.parts(t, first.ID) {
+		if part.OffLimitMode != "future_only" || part.BillID != parts[i].BillID || part.Date != parts[i].Date || part.Amount != parts[i].Amount {
+			t.Fatalf("installment %d = %+v", i, part)
+		}
+	}
+	if bill := f.bill(t, first.BillID); !bill.IsPaid() || bill.Remaining != 7500 {
+		t.Fatalf("paid bill = %+v", bill)
+	}
+	if visa := f.visa(t); visa.Used != 7500 || visa.OffLimit != 20000 || visa.PermanentOffLimit != 0 {
+		t.Fatalf("after edit = %+v", visa)
+	}
+}
+
+func TestPermanentOffLimitPartialPaymentPreservesRegularRefund(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("FINUX_TODAY", "2026-11-17")
+	draft := f.purchase("Repair", "VISA", "SHOP", 10000, "2026-11-17")
+	draft.OffLimitMode = card.OffLimitAlways
+	repair := f.create(t, draft)
+	refund := f.purchase("Refund on another purchase", "VISA", "OTHER", 3000, "2026-11-20")
+	refund.Type = Income
+	f.create(t, refund)
+	if _, err := f.store.PayBill(repair.BillID, f.account["INTER"], 1000, "2026-11-26"); err != nil {
+		t.Fatal(err)
+	}
+	if visa := f.visa(t); visa.Used != -3000 || visa.PermanentOffLimit != 9000 {
+		t.Fatalf("after the partial payment = %+v", visa)
+	}
 }

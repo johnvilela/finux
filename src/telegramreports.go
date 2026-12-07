@@ -50,8 +50,8 @@ func (pages *reportPages) transactions(views []transaction.View, notices string)
 		if v.Virtual {
 			fields = append(fields, "virtual card")
 		}
-		if v.OffLimit {
-			fields = append(fields, "outside limit")
+		if v.OutsideLimit() {
+			fields = append(fields, "off limit: "+v.LimitMode())
 		}
 		entries = append(entries, fmt.Sprintf("<b>%s</b> · %s\n%s · #%d", html.EscapeString(title), html.EscapeString(money.Format(v.Amount, v.Account.Currency)), html.EscapeString(strings.Join(fields, " · ")), v.ID))
 	}

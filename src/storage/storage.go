@@ -39,6 +39,11 @@ type Report struct {
 // Init creates the database file and its directory if necessary, then
 // migrates models. It keeps existing data.
 func Init(path string, models ...any) (Report, error) {
+	return InitWithMigration(path, nil, models...)
+}
+
+// InitWithMigration runs a data migration and updates the models atomically.
+func InitWithMigration(path string, migrate func(*gorm.DB) error, models ...any) (Report, error) {
 	var report Report
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		report.Created = true
@@ -62,7 +67,14 @@ func Init(path string, models ...any) (Report, error) {
 		}
 		report.NewTables = append(report.NewTables, statement.Schema.Table)
 	}
-	if err := db.AutoMigrate(models...); err != nil {
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		if migrate != nil {
+			if err := migrate(tx); err != nil {
+				return err
+			}
+		}
+		return tx.AutoMigrate(models...)
+	}); err != nil {
 		return Report{}, fmt.Errorf("migrate database %s: %w", path, err)
 	}
 	return report, nil

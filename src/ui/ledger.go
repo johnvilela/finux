@@ -478,8 +478,8 @@ func (l Ledger) row(view transaction.View, current bool, textWidth, accountWidth
 	if view.Virtual {
 		part += " virtual"
 	}
-	if view.OffLimit {
-		part += " off limit"
+	if mark := offLimitText(view); mark != "" {
+		part += " " + mark
 	}
 	title := cut(view.Title, textWidth-lipgloss.Width(part))
 	text := titleStyle.Render(title) + dim.Render(part)

@@ -456,23 +456,23 @@ func TestTransactionFormOffLimit(t *testing.T) {
 	// The field comes after the virtual card. It starts with no.
 	model = step(t, model, TxOffLimit, keyTab)
 	f := txForm(t, model)
-	if view := plain(f.View().Content); f.Value(TxOffLimit) != "no" || !strings.Contains(view, "Off limit") {
+	if view := plain(f.View().Content); f.Value(TxOffLimit) != card.OffLimitNone || !strings.Contains(view, "Off limit") {
 		t.Fatalf("off limit %q:\n%s", f.Value(TxOffLimit), view)
 	}
 	model = step(t, model, TxCategory, keyRight, keyTab)
 	model = send(t, model, keySave)
 	f = txForm(t, model)
-	if got := f.Draft(); !f.Submitted() || !got.OffLimit || got.Virtual || got.CardID != 7 {
+	if got := f.Draft(); !f.Submitted() || got.OffLimitMode != card.OffLimitFutureOnly || got.Virtual || got.CardID != 7 {
 		t.Fatalf("submitted %v, error %q, draft = %+v", f.Submitted(), f.Error(), got)
 	}
 
 	// An edit starts with the mark of the transaction. A change to an
 	// account takes the mark away.
 	options.Edit = true
-	options.Initial = transaction.Draft{Title: "Repair", Type: transaction.Expense, CardID: 7, CategoryID: 2, Date: "2026-11-17", OffLimit: true}
+	options.Initial = transaction.Draft{Title: "Repair", Type: transaction.Expense, CardID: 7, CategoryID: 2, Date: "2026-11-17", OffLimitMode: card.OffLimitFutureOnly}
 	options.Value = "10"
 	model = NewTransactionForm(options)
-	if got := txForm(t, model).Value(TxOffLimit); got != "yes" {
+	if got := txForm(t, model).Value(TxOffLimit); got != card.OffLimitFutureOnly {
 		t.Fatalf("off limit of the edit = %q", got)
 	}
 	model = step(t, model, TxTitle, keyEnter)
@@ -481,7 +481,27 @@ func TestTransactionFormOffLimit(t *testing.T) {
 	model = step(t, model, TxCategory, append(text("i"), keyTab)...)
 	model = send(t, model, keySave)
 	f = txForm(t, model)
-	if got := f.Draft(); !f.Submitted() || got.OffLimit || got.AccountID != 1 || got.CardID != 0 {
+	if got := f.Draft(); !f.Submitted() || got.OffLimitMode != "" || got.AccountID != 1 || got.CardID != 0 {
 		t.Fatalf("submitted %v, error %q, draft = %+v", f.Submitted(), f.Error(), got)
+	}
+}
+
+func TestTransactionFormPermanentOffLimit(t *testing.T) {
+	options := txOptions()
+	options.Edit = true
+	options.Cards = []card.Card{{ID: 7, Name: "Visa Gold", Code: "VISA", Color: "blue", Currency: "BRL"}}
+	options.Initial = transaction.Draft{Title: "Repair", Type: transaction.Expense, CardID: 7, CategoryID: 2, Date: "2026-11-17"}
+	options.Value = "500"
+	var model tea.Model = NewTransactionForm(options)
+	model = step(t, model, TxTitle, keyEnter)
+	model = step(t, model, TxValue, keyTab)
+	model = step(t, model, TxAccount, keyTab)
+	model = step(t, model, TxVirtual, keyTab)
+	model = step(t, model, TxOffLimit, keyTab)
+	model = step(t, model, TxCategory, keyRight, keyRight, keyTab)
+	model = send(t, model, keySave)
+	f := txForm(t, model)
+	if !f.Submitted() || f.Value(TxOffLimit) != "always" {
+		t.Fatalf("submitted %v, error %q, draft = %+v", f.Submitted(), f.Error(), f.Draft())
 	}
 }

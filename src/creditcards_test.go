@@ -4,6 +4,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"finux/src/card"
+	"finux/src/storage"
+	"finux/src/transaction"
+	"finux/src/ui"
 )
 
 // cardsHome is a database with the account NU and the credit card VISA
@@ -267,10 +272,8 @@ func TestOffLimitCardTransactions(t *testing.T) {
 	h.fail(1, "only a credit card transaction can be outside the limit",
 		"tx", "a", "--title", "Bread", "--value", "5", "--account", "NU", "--category", "FOOD", "--off-limit")
 
-	h.has(h.ok("tx", "2"), "Card      VISA  Visa Gold\n", "Off limit yes\n")
-	if got := h.ok("tx", "1"); strings.Contains(got, "Off limit") {
-		t.Fatalf("card of a transaction with no mark:\n%s", got)
-	}
+	h.has(h.ok("tx", "2"), "Card      VISA  Visa Gold\n", "Off limit future_only\n")
+	h.has(h.ok("tx", "1"), "Off limit none\n")
 	h.has(h.ok("tx"), "Repair [off limit]  ", "Market     ")
 	if got := h.ok("tx", "l", "--off-limit"); !strings.Contains(got, "Repair [off limit]") || strings.Contains(got, "Market") || !strings.Contains(got, "1 transaction\n") {
 		t.Fatalf("list --off-limit =\n%s", got)
@@ -288,7 +291,7 @@ func TestOffLimitCardTransactions(t *testing.T) {
 		t.Fatalf("card with no transaction outside the limit:\n%s", got)
 	}
 	h.ok("tx", "e", "1", "--off-limit")
-	h.has(h.ok("tx", "1"), "Off limit yes\n")
+	h.has(h.ok("tx", "1"), "Off limit future_only\n")
 	// A transaction that goes to an account loses the mark.
 	h.ok("tx", "e", "1", "--account", "NU")
 	if got := h.ok("tx", "1"); strings.Contains(got, "Off limit") {
@@ -345,4 +348,51 @@ func TestCreditCardsOfAnotherPerson(t *testing.T) {
 	h.has(h.ok("cc"), "1 credit card\n")
 	h.fail(2, "owner must have at most 40 characters", "cc", "e", "MANA", "--owner", strings.Repeat("a", 41))
 	h.has(h.ok("cc", "help"), "--owner <name>")
+}
+
+func TestPermanentOffLimitAcrossInterfaces(t *testing.T) {
+	h := newCardsHome(t)
+	h.purchase("Market", "1500", "17/11/2026")
+	h.purchase("Furniture", "1200", "26/11/2026")
+	for _, purchase := range [][3]string{{"Repair", "500", "17/11/2026"}, {"Service", "300", "26/11/2026"}} {
+		h.ok("tx", "add", "--title", purchase[0], "--value", purchase[1], "--account", "VISA", "--category", "FOOD", "--date", purchase[2], "--off-limit-mode", "always")
+	}
+	h.has(h.ok("cc", "VISA"), "R$ 2.700,00", "R$ 2.300,00", "Permanent off limit R$ 800,00")
+	h.has(h.ok("tx", "3"), "always")
+	for _, flag := range [][]string{{"--off-limit-mode", "always"}, {"--off-limit"}} {
+		h.has(h.ok(append([]string{"tx", "list"}, flag...)...), "Repair", "Service", "2 transactions")
+	}
+
+	mcp := mcpHome{t: t, home: h.home}
+	ref := map[string]any{"credit_card": "VISA"}
+	cardResult := mcp.ok("credit_card_show", ref)
+	mcp.want(cardResult, "270000", "credit_card", "used", "minor")
+	mcp.want(cardResult, "230000", "credit_card", "available", "minor")
+	mcp.want(cardResult, "80000", "credit_card", "permanent_off_limit", "minor")
+	mcp.want(cardResult, "200000", "open_bill", "total", "minor")
+	mcp.want(cardResult, "50000", "open_bill", "permanent_off_limit", "minor")
+	mcp.want(mcp.ok("credit_card_bills", ref), "150000", "bills", 0, "total", "minor")
+
+	t.Setenv("FINUX_TODAY", "2026-11-17")
+	db, err := storage.Open(mcp.path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDatabase(db)
+	command := creditCardsCommand{store: card.NewStore(db), transactions: transaction.NewStore(db)}
+	visa, err := command.store.Find("VISA", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	details, err := command.gather(visa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.has(ui.CardDetailsView(details, false), "R$ 2.700,00 used", "R$ 2.300,00", "R$ 800,00 permanently off limit")
+
+	h.ok("tx", "edit", "3", "--off-limit-mode", "none")
+	h.has(h.ok("tx", "list", "--off-limit-mode", "none"), "3 transactions")
+	mcp.want(mcp.ok("transaction_list", map[string]any{"off_limit_mode": "always"}), "1", "total")
+	h.fail(2, "off-limit-mode", "tx", "list", "--off-limit-mode", "invalid")
+	h.fail(2, "give only one", "tx", "list", "--off-limit-mode", "always", "--off-limit")
 }

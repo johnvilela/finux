@@ -212,7 +212,7 @@ func TestParseSearch(t *testing.T) {
 	if got := ParseSearch("offlimit:yes repair"); got.OffLimit != "yes" || got.Title != "repair" {
 		t.Fatalf("offlimit token = %+v", got)
 	}
-	repair := View{Transaction: Transaction{Title: "Repair", OffLimit: true, Amount: -3000}}
+	repair := View{Transaction: Transaction{Title: "Repair", OffLimitMode: "future_only", Amount: -3000}}
 	if !ParseSearch("offlimit:y").Match(repair) || ParseSearch("offlimit:no").Match(repair) || !ParseSearch("offlimit:").Match(repair) ||
 		ParseSearch("offlimit:yes").Match(online) || !ParseSearch("offlimit:no").Match(online) {
 		t.Fatal("the offlimit token does not select a transaction outside the limit")

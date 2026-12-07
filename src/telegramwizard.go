@@ -169,9 +169,9 @@ var (
 		},
 	}
 	stepOffLimit = step{
-		flag: "--off-limit", label: "Off limit", ask: "Outside the limit of the card?", when: onCard,
+		flag: "--off-limit-mode", label: "Off limit", ask: "When is the purchase off limit?", when: onCard,
 		choices: func(*gorm.DB) ([]choice, error) {
-			return []choice{{"No", "false"}, {"Yes", "true"}}, nil
+			return []choice{{"Never", card.OffLimitNone}, {"Future bills only", card.OffLimitFutureOnly}, {"Always", card.OffLimitAlways}}, nil
 		},
 	}
 	stepEvery = step{flag: "--every", label: "Period", choices: codes("week", "month", "year")}

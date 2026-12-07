@@ -102,11 +102,8 @@ type Transaction struct {
 	// Virtual tells that the person paid with a virtual card of the
 	// credit card. Only a transaction of a credit card can have it.
 	Virtual bool
-	// OffLimit tells that the transaction does not use the limit of the
-	// credit card while its bill is a future one. It stays in its bill.
-	// Only a transaction of a credit card can have it, and all the parts
-	// of a transaction in installments have the same value.
-	OffLimit bool
+	// OffLimitMode applies to all installments of a credit card purchase.
+	OffLimitMode string `gorm:"size:11;not null;default:none"`
 	// Date is the day of the transaction as YYYY-MM-DD.
 	Date string `gorm:"size:10;index"`
 	// Tags holds the tags separated by one space, for example
@@ -236,10 +233,8 @@ type Draft struct {
 	GoalID uint
 	// Virtual tells that the person paid with a virtual card of the
 	// credit card.
-	Virtual bool
-	// OffLimit tells that the transaction does not use the limit of the
-	// credit card.
-	OffLimit bool
+	Virtual      bool
+	OffLimitMode string
 	// ToAccountID is the account that receives a transfer.
 	ToAccountID uint
 	// Received is the amount the other account receives, for a transfer
@@ -272,12 +267,23 @@ func VirtualTotal(views []View) (total int64, count int) {
 	return total, count
 }
 
+// LimitMode returns the purchase's credit limit mode.
+func (t Transaction) LimitMode() string {
+	if t.OffLimitMode == "" {
+		return card.OffLimitNone
+	}
+	return t.OffLimitMode
+}
+
+// OutsideLimit reports whether the transaction has an off-limit mode.
+func (t Transaction) OutsideLimit() bool { return t.LimitMode() != card.OffLimitNone }
+
 // OffLimitTotal returns the sum and the number of the transactions
 // outside the limit of the credit card. The sum is positive for money
 // spent, as the total of a bill is.
 func OffLimitTotal(views []View) (total int64, count int) {
 	for _, view := range views {
-		if view.OffLimit {
+		if view.OutsideLimit() {
 			total -= view.Amount
 			count++
 		}
@@ -290,7 +296,7 @@ func DraftOf(t Transaction) Draft {
 	return Draft{
 		Title: t.Title, Description: t.Description, Type: t.Type, Value: t.Value(),
 		AccountID: t.AccountID, CardID: t.CardID, CategoryID: t.CategoryID, Date: t.Date, Tags: t.Tags, GoalID: t.GoalID,
-		Virtual: t.Virtual, OffLimit: t.OffLimit, DueDate: t.DueDate,
+		Virtual: t.Virtual, OffLimitMode: t.LimitMode(), DueDate: t.DueDate,
 	}
 }
 
@@ -352,6 +358,12 @@ func (d *Draft) clean() error {
 		if d.DueDate, err = ParseDate(d.DueDate); err != nil {
 			return err
 		}
+	}
+	if d.OffLimitMode == "" {
+		d.OffLimitMode = card.OffLimitNone
+	}
+	if !card.ValidOffLimitMode(d.OffLimitMode) {
+		return fmt.Errorf("unknown off-limit mode %q: use none, future_only or always", d.OffLimitMode)
 	}
 	return d.cleanInstallments()
 }

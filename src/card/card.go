@@ -42,13 +42,24 @@ type Card struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	DeletedAt gorm.DeletedAt `gorm:"index"`
-	// Used is the total of the bills that are not paid. The store fills
-	// it; it is not a column.
+	// Used is the outstanding amount that consumes the credit limit.
 	Used int64 `gorm:"-"`
-	// OffLimit is the total of the transactions outside the limit in the
-	// bills after the current one. Used does not count it. The store
-	// fills it.
+	// OffLimit is the outstanding amount excluded from Used by either mode.
 	OffLimit int64 `gorm:"-"`
+	// PermanentOffLimit is the part excluded in every billing cycle.
+	PermanentOffLimit int64 `gorm:"-"`
+}
+
+// The off-limit modes of a credit card transaction.
+const (
+	OffLimitNone       = "none"
+	OffLimitFutureOnly = "future_only"
+	OffLimitAlways     = "always"
+)
+
+// ValidOffLimitMode reports whether mode is a supported value.
+func ValidOffLimitMode(mode string) bool {
+	return mode == OffLimitNone || mode == OffLimitFutureOnly || mode == OffLimitAlways
 }
 
 // Available returns the part of the limit that is free.
@@ -224,10 +235,10 @@ type Bill struct {
 	// Spent is the sum of the transactions of the bill: purchases less
 	// refunds. The store fills it; it is not a column.
 	Spent int64 `gorm:"-"`
-	// OffLimit is the part of Spent with the mark of a transaction
-	// outside the limit. It is in the total of the bill. It uses the
-	// limit of the card only when the bill is not a future one.
+	// OffLimit is the part of Spent marked future_only or always.
 	OffLimit int64 `gorm:"-"`
+	// PermanentOffLimit is the part of Spent marked always.
+	PermanentOffLimit int64 `gorm:"-"`
 }
 
 // Total returns the value to pay.

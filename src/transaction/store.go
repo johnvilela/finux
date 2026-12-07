@@ -152,7 +152,7 @@ func place(draft Draft) error {
 		return errors.New("a credit card cannot have a transfer")
 	case draft.CardID == 0 && draft.Virtual:
 		return errors.New("only a credit card transaction can be made with a virtual card")
-	case draft.CardID == 0 && draft.OffLimit:
+	case draft.CardID == 0 && draft.OffLimitMode != card.OffLimitNone:
 		return errors.New("only a credit card transaction can be outside the limit")
 	}
 	return nil
@@ -206,7 +206,7 @@ func (s *Store) create(draft Draft) (Transaction, error) {
 	created := Transaction{
 		Title: draft.Title, Description: draft.Description, Type: draft.Type, Amount: signed(draft.Type, draft.Value),
 		AccountID: draft.AccountID, CardID: draft.CardID, CategoryID: draft.CategoryID, Date: draft.Date, Tags: draft.Tags,
-		GoalID: draft.GoalID, ScheduleID: draft.ScheduleID, Virtual: draft.Virtual, OffLimit: draft.OffLimit,
+		GoalID: draft.GoalID, ScheduleID: draft.ScheduleID, Virtual: draft.Virtual, OffLimitMode: draft.OffLimitMode,
 		DueDate: draft.DueDate, Timing: TimingOf(draft.Date, draft.DueDate),
 	}
 	if draft.CardID != 0 {
@@ -308,7 +308,7 @@ func (s *Store) Update(id uint, draft Draft) (Transaction, error) {
 		if updated, err = bound.update(id, draft, ""); err != nil {
 			return err
 		}
-		if before.OffLimit != updated.OffLimit {
+		if before.LimitMode() != updated.LimitMode() {
 			if err := bound.spreadOffLimit(updated); err != nil {
 				return err
 			}
@@ -321,6 +321,22 @@ func (s *Store) Update(id uint, draft Draft) (Transaction, error) {
 	return updated, s.stamp(nil, &updated)
 }
 
+// MigrateOffLimit replaces the legacy boolean with the purchase mode.
+func MigrateOffLimit(db *gorm.DB) error {
+	migrator := db.Migrator()
+	if !migrator.HasColumn("transactions", "off_limit") {
+		return nil
+	}
+	if err := migrator.AddColumn(&Transaction{}, "OffLimitMode"); err != nil {
+		return err
+	}
+	if err := db.Table("transactions").Where("off_limit = ?", true).
+		Update("off_limit_mode", card.OffLimitFutureOnly).Error; err != nil {
+		return err
+	}
+	return db.Exec("ALTER TABLE transactions DROP COLUMN off_limit").Error
+}
+
 // spreadOffLimit gives the mark of a part to all the parts of its
 // transaction in installments: the mark belongs to the purchase. It does
 // not look at the bills, because the mark changes no bill.
@@ -328,8 +344,17 @@ func (s *Store) spreadOffLimit(part Transaction) error {
 	if part.InstallmentID == 0 {
 		return nil
 	}
-	return s.db.Model(&Transaction{}).Where("installment_id = ?", part.InstallmentID).
-		Update("off_limit", part.OffLimit).Error
+	parts := s.db.Model(&Transaction{}).Where("installment_id = ?", part.InstallmentID)
+	if part.OutsideLimit() {
+		var accounts int64
+		if err := parts.Session(&gorm.Session{}).Where("card_id = 0 OR card_id IS NULL").Count(&accounts).Error; err != nil {
+			return err
+		}
+		if accounts != 0 {
+			return errors.New("only a credit card transaction can be outside the limit")
+		}
+	}
+	return parts.Update("off_limit_mode", part.LimitMode()).Error
 }
 
 // update is Update for a transaction that goes to the bill of the given
@@ -360,7 +385,7 @@ func (s *Store) update(id uint, draft Draft, period string) (Transaction, error)
 	// The mark of a transaction outside the limit and the due date change
 	// no bill: a paid bill does not stop a change of the two only.
 	markOnly := DraftOf(current)
-	markOnly.OffLimit, markOnly.DueDate = draft.OffLimit, draft.DueDate
+	markOnly.OffLimitMode, markOnly.DueDate = draft.OffLimitMode, draft.DueDate
 	if current.CardID != 0 && draft != markOnly {
 		if err := s.unlocked(current.BillID); err != nil {
 			return Transaction{}, err
@@ -438,9 +463,9 @@ func (s *Store) update(id uint, draft Draft, period string) (Transaction, error)
 	current.Title, current.Description, current.Type, current.Amount = draft.Title, draft.Description, draft.Type, amount
 	current.AccountID, current.CategoryID, current.Date, current.Tags = draft.AccountID, draft.CategoryID, draft.Date, draft.Tags
 	current.CardID, current.BillID, current.GoalID, current.Virtual = draft.CardID, billID, draft.GoalID, draft.Virtual
-	current.OffLimit = draft.OffLimit
+	current.OffLimitMode = draft.OffLimitMode
 	current.DueDate, current.Timing = draft.DueDate, TimingOf(draft.Date, draft.DueDate)
-	columns := append([]string{"Type", "Amount", "AccountID", "CardID", "BillID", "Virtual", "OffLimit", "DueDate", "Timing"}, shared...)
+	columns := append([]string{"Type", "Amount", "AccountID", "CardID", "BillID", "Virtual", "OffLimitMode", "DueDate", "Timing"}, shared...)
 	if current.PairID == 0 {
 		return current, s.db.Model(&current).Select(columns).Updates(&current).Error
 	}

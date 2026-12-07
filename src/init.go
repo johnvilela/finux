@@ -80,7 +80,7 @@ type setupReport struct {
 // migrations and adds the base data of each table this run created. A
 // later run adds no base data, so records the user deleted stay deleted.
 func setupDatabase(path string) (setupReport, error) {
-	result, err := storage.Init(path, models...)
+	result, err := storage.InitWithMigration(path, transaction.MigrateOffLimit, models...)
 	if err != nil {
 		return setupReport{}, err
 	}

@@ -126,7 +126,7 @@ func TestCardDetailsOffLimit(t *testing.T) {
 		}
 	}
 	details.Card.OffLimit = 30000
-	details.Transactions[1].OffLimit = true
+	details.Transactions[1].OffLimitMode = "future_only"
 	bare := CardDetailsView(details, true)
 	for _, want := range []string{"Available  R$ 3.750,00\nOff limit  R$ 300,00\nClosing ", "Market [off limit]"} {
 		if !strings.Contains(bare, want) {

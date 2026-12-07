@@ -68,7 +68,7 @@ func (s *Store) createParts(draft Draft) (Transaction, error) {
 		for number := draft.From; number <= draft.Installments; number++ {
 			part := Transaction{
 				Title: draft.Title, Description: draft.Description, Type: draft.Type, Amount: signed(draft.Type, values[number-1]),
-				AccountID: draft.AccountID, CardID: draft.CardID, CategoryID: draft.CategoryID, Tags: draft.Tags, GoalID: draft.GoalID, Virtual: draft.Virtual, OffLimit: draft.OffLimit,
+				AccountID: draft.AccountID, CardID: draft.CardID, CategoryID: draft.CategoryID, Tags: draft.Tags, GoalID: draft.GoalID, Virtual: draft.Virtual, OffLimitMode: draft.OffLimitMode,
 				Date: monthsLater(draft.Date, number-draft.From), InstallmentID: first.ID, Part: number, Parts: draft.Installments,
 			}
 			if draft.CardID != 0 {
@@ -193,14 +193,14 @@ func (s *Store) UpdateParts(id uint, scope Scope, draft Draft, changed Changed) 
 				next.AccountID, next.CardID = draft.AccountID, draft.CardID
 				// Only a credit card has virtual cards and a limit.
 				if next.CardID == 0 {
-					next.Virtual, next.OffLimit = false, false
+					next.Virtual, next.OffLimitMode = false, card.OffLimitNone
 				}
 			}
 			if changed.Virtual {
 				next.Virtual = draft.Virtual
 			}
 			if changed.OffLimit {
-				next.OffLimit = draft.OffLimit
+				next.OffLimitMode = draft.OffLimitMode
 			}
 			if changed.Value {
 				next.Value = values[i]
@@ -222,7 +222,7 @@ func (s *Store) UpdateParts(id uint, scope Scope, draft Draft, changed Changed) 
 			}
 			updated = append(updated, result)
 		}
-		if changed.OffLimit {
+		if changed.OffLimit || (changed.Place && draft.CardID == 0 && first.OutsideLimit()) {
 			if err := bound.spreadOffLimit(updated[0]); err != nil {
 				return err
 			}
