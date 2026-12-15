@@ -1103,7 +1103,7 @@ func transactionTools() []mcp.Tool {
 				}
 				return c.savedParts(created.ID, parts)
 			}),
-		tool("transaction_edit", "Change a transaction. Give only the arguments to change. A change of one side of a transfer also changes the other side. A payment of a bill cannot change: delete it. For a transaction in installments, scope tells which parts change: the result then has them in transactions.",
+		tool("transaction_edit", "Change a transaction. Give only the arguments to change. A change of one side of a transfer also changes the other side. A payment of a bill cannot change: delete it. In a paid bill only the title, the description, the category, the tags, off_limit_mode and due_date can change. For a transaction in installments, scope tells which parts change: the result then has them in transactions.",
 			func(db *gorm.DB, a editArguments) (any, error) {
 				c := agentTransactionsCommand(db)
 				values := transactionFlags{
@@ -1411,7 +1411,7 @@ func creditCardTools() []mcp.Tool {
 				}
 				return c.reload(current.ID)
 			}),
-		tool("credit_card_pay", "Pay a bill of a credit card from an account. It creates a transaction of the type payment in the account and marks the bill as paid. A bill that is still open cannot be paid. A paid bill is locked: its transactions cannot change until credit_card_unpay.",
+		tool("credit_card_pay", "Pay a bill of a credit card from an account. It creates a transaction of the type payment in the account and marks the bill as paid. A bill that is still open cannot be paid. A paid bill is locked: its transactions keep their value, type, card, date, goal and virtual mark until credit_card_unpay. Their title, description, category, tags, off_limit_mode and due_date can change.",
 			func(db *gorm.DB, a payArguments) (any, error) {
 				c := newCreditCardsCommand(db)
 				date := today()

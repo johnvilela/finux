@@ -129,8 +129,8 @@ func inPart(part Transaction, err error) error {
 // tells. A value is the new total of the parts of the scope. A date is
 // the date of the first part of the scope: the others follow by month.
 // On a credit card a new date or a new card puts the parts in bills one
-// after the other again. A part in a paid bill stops the change of all
-// the parts.
+// after the other again. A part in a paid bill stops a change of the
+// money of all the parts; see update.
 func (s *Store) UpdateParts(id uint, scope Scope, draft Draft, changed Changed) ([]Transaction, error) {
 	if scope == One {
 		updated, err := s.Update(id, draft)

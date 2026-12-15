@@ -196,10 +196,37 @@ func TestPaidBillIsLocked(t *testing.T) {
 	const locked = "bill 12/2026 of VISA is paid"
 	_, err = f.store.Create(f.purchase("Late", "VISA", "FOOD", 100, "2026-11-18"))
 	wantError(t, "create", err, locked)
+	// The text, the category, the tags, the limit mode and the due date
+	// change no money: a paid bill takes them.
 	draft := DraftOf(market)
-	draft.Title = "Changed"
-	_, err = f.store.Update(market.ID, draft)
-	wantError(t, "update", err, locked)
+	draft.Title, draft.Description, draft.CategoryID, draft.Tags = "Changed", "Weekly", f.category["OTHER"], "#weekly"
+	draft.OffLimitMode, draft.DueDate = card.OffLimitAlways, "2026-11-20"
+	changed, err := f.store.Update(market.ID, draft)
+	if err != nil {
+		t.Fatalf("update of the text in a paid bill: %v", err)
+	}
+	if changed.Title != "Changed" || changed.Description != "Weekly" || changed.CategoryID != f.category["OTHER"] || changed.Tags != "#weekly" || changed.BillID != market.BillID || changed.Amount != market.Amount {
+		t.Fatalf("changed = %+v", changed)
+	}
+	// The value, the type, the card, the date, the goal and the virtual
+	// mark stay.
+	const kept = "only the title, the description, the category, the tags, the limit mode and the due date can change"
+	for name, edit := range map[string]func(*Draft){
+		"value": func(d *Draft) { d.Value = 9000 },
+		"type":  func(d *Draft) { d.Type = Income },
+		"card": func(d *Draft) {
+			d.CardID, d.AccountID, d.OffLimitMode, d.Virtual = 0, f.account["INTER"], card.OffLimitNone, false
+		},
+		"date":    func(d *Draft) { d.Date = "2026-11-18" },
+		"goal":    func(d *Draft) { d.GoalID = 1 },
+		"virtual": func(d *Draft) { d.Virtual = true },
+	} {
+		next := DraftOf(changed)
+		edit(&next)
+		_, err = f.store.Update(market.ID, next)
+		wantError(t, "update of the "+name, err, locked)
+		wantError(t, "update of the "+name, err, kept)
+	}
 	wantError(t, "delete", f.store.Delete(market.ID), locked)
 
 	other := f.create(t, f.purchase("Shoes", "VISA", "OTHER", 300, "2026-12-10"))
@@ -549,10 +576,10 @@ func TestOffLimitInstallments(t *testing.T) {
 	}
 	marks(false)
 
-	// The other values of a part in a paid bill stay locked.
-	change.Title = "Changed"
+	// The money of a part in a paid bill stays locked.
+	change.Value++
 	_, err := f.store.Update(car[0].ID, change)
-	wantError(t, "title in a paid bill", err, "is paid")
+	wantError(t, "value in a paid bill", err, "is paid")
 }
 
 func TestPermanentOffLimitPayments(t *testing.T) {

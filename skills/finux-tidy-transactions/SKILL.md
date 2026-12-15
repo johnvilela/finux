@@ -153,10 +153,8 @@ only the fields that change:
   the user tells that one of them is wrong, ask and then change it as the
   skill finux-log-transactions tells.
 - For a part of a purchase in installments, send `scope: all`: the
-  description, the category and the tags are of the whole purchase. When
-  a part is in a paid bill, nothing changes and the error tells it; use
-  `scope: next` from the first part in a bill that is not paid, and tell
-  the user.
+  description, the category and the tags are of the whole purchase. They
+  also go to the parts in paid bills.
 - `delete`: call `transaction_delete`, show its message, and call it
   again with `confirm: true` only after a yes for that row.
 - A category that does not exist: tell the user and ask. Create it with
@@ -188,9 +186,6 @@ rename the older transactions, out of the period, that match a new rule.
 - Keep each currency apart. Do not add two currencies.
 - A suggestion is not a decision. Without `ok` or a value from the user,
   a row does not change.
-- A transaction of a credit card in a bill that is paid cannot change:
-  the error is `bill MM/YYYY of CODE is paid: delete its payment first`.
-  In the list, mark these rows as `paid bill` (the `bill` of the
-  transaction is in `credit_card_bills` with the status `paid`). Tell the
-  user what to change and why it did not change. Do not delete the
-  payment unless the user asks.
+- A transaction of a credit card in a bill that is paid keeps its money,
+  but its title, description, category and tags can change. Tidy it as
+  any other row. Do not delete the payment.

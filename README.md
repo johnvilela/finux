@@ -720,11 +720,14 @@ With a value smaller than the total, the bill is paid and the remaining value
 goes to the next bill that is not paid, as "Carried from the bill before".
 Finux does not calculate interest.
 
-A paid bill is locked: Finux refuses a new transaction in it, and a change or
-a delete of one of its transactions. To change them, delete the payment first
-with `finux cc unpay` or with `finux tx delete` of the payment transaction.
-The bill opens again and the carried value comes back. You can change a
-purchase's off-limit mode while the bill stays paid. A payment cannot be
+A paid bill is locked: Finux refuses a new transaction in it, a delete of one
+of its transactions, and a change of the value, the type, the card, the date,
+the goal or the virtual mark of one of them. You can change the title, the
+description, the category, the tags, the off-limit mode and the due date while
+the bill stays paid; with `--all` or `--next` these changes also go to the
+parts in paid bills. To change the rest, delete the payment first with
+`finux cc unpay` or with `finux tx delete` of the payment transaction. The
+bill opens again and the carried value comes back. A payment cannot be
 edited.
 
 ### Archive and delete

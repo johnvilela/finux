@@ -124,12 +124,14 @@ func TestInstallmentsEditAndDelete(t *testing.T) {
 	}
 	h.has(h.ok("tx"), "1 transaction\n")
 
-	// A part in a paid bill stops a change of all the parts.
+	// A part in a paid bill stops a change of the money of all the parts,
+	// not of their text.
 	h.ok("tx", "a", "--title", "Chair", "--value", "300", "--installments", "3", "--account", "VISA", "--category", "SHOP", "--date", "20/10/2026")
 	h.ok("cc", "pay", "VISA", "--from", "NU", "--bill", "11/2026", "--date", "17/11/2026")
-	h.fail(1, "installment 1/3 (transaction 12): bill 11/2026 of VISA is paid", "tx", "e", "13", "--all", "--title", "Stool")
+	h.ok("tx", "e", "13", "--all", "--title", "Stool")
+	h.fail(1, "installment 1/3 (transaction 12): bill 11/2026 of VISA is paid", "tx", "e", "13", "--all", "--value", "600")
 	h.fail(1, "installment 1/3 (transaction 12): bill 11/2026 of VISA is paid", "tx", "d", "13", "--all", "--yes")
-	if got := h.ok("tx", "d", "13", "--next", "--yes"); got != "✓ Installments 2 to 3 of Chair deleted (2 transactions)\n" {
+	if got := h.ok("tx", "d", "13", "--next", "--yes"); got != "✓ Installments 2 to 3 of Stool deleted (2 transactions)\n" {
 		t.Fatalf("delete --next output = %q", got)
 	}
 }

@@ -218,8 +218,9 @@ than one part.
   the purchase in a bill that is already paid. Tell the user. Do not delete
   the payment unless the user asks.
 - `installment 2/10 (transaction 13): bill MM/YYYY of CODE is paid`: with
-  the scope `all` or `next`, one part is in a paid bill, so nothing
-  changed. Use `next` with the id of the first part in a bill that is not
+  the scope `all` or `next`, one part is in a paid bill and the change
+  touches its money (value, type, card, date, goal or `virtual`), so
+  nothing changed. A title, a description, a category or tags do not stop. Use `next` with the id of the first part in a bill that is not
   paid, or tell the user.
 - `schedule CODE has no occurrence left`: the schedule is done. Record the
   transaction with `transaction_add`, and ask if the schedule must

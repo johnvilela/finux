@@ -127,9 +127,11 @@ parts keep their numbers. With --all or --next, a title, a description, a
 type, a category, tags, a goal, an account and --virtual go to each part; --value is
 the new total of these parts and --installment-value is the new value of
 each one; --date is the date of the first of these parts, and the others
-follow by month. A part in a paid bill stops the change of all the parts:
-use --next from a part in a bill that is not paid. The number of parts does
-not change.
+follow by month. A title, a description, a category and tags also go to
+the parts in paid bills. A part in a paid bill stops a change of the value,
+the type, the card, the date, the goal or --virtual of all the parts: use
+--next from a part in a bill that is not paid. The number of parts does not
+change.
 
 A transaction of a credit card goes to a bill of the card. A credit card has
 no transfers. The payment of a bill is a transaction of the type payment: it

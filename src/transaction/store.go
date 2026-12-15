@@ -382,13 +382,15 @@ func (s *Store) update(id uint, draft Draft, period string) (Transaction, error)
 	if _, err := s.category(draft); err != nil {
 		return Transaction{}, err
 	}
-	// The mark of a transaction outside the limit and the due date change
-	// no bill: a paid bill does not stop a change of the two only.
-	markOnly := DraftOf(current)
-	markOnly.OffLimitMode, markOnly.DueDate = draft.OffLimitMode, draft.DueDate
-	if current.CardID != 0 && draft != markOnly {
+	// A paid bill keeps the value, the type, the card, the date, the goal
+	// and the virtual mark of its transactions. The other fields change
+	// no money.
+	kept := DraftOf(current)
+	kept.Title, kept.Description, kept.CategoryID, kept.Tags = draft.Title, draft.Description, draft.CategoryID, draft.Tags
+	kept.OffLimitMode, kept.DueDate = draft.OffLimitMode, draft.DueDate
+	if current.CardID != 0 && draft != kept {
 		if err := s.unlocked(current.BillID); err != nil {
-			return Transaction{}, err
+			return Transaction{}, fmt.Errorf("%w; only the title, the description, the category, the tags, the limit mode and the due date can change", err)
 		}
 	}
 	// The account or the card a transaction already has can be archived.

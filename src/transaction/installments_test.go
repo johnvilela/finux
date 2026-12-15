@@ -2,6 +2,7 @@ package transaction
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
 
 	"finux/src/goal"
@@ -347,23 +348,31 @@ func TestPartsInAPaidBillAreLocked(t *testing.T) {
 	if _, err := f.store.PayBill(parts[0].BillID, f.account["INTER"], 0, "2026-11-26"); err != nil {
 		t.Fatal(err)
 	}
+	// A change of the text goes to all the parts, the part in the paid
+	// bill too.
 	change := DraftOf(parts[1])
 	change.Title = "Laptop"
-	_, err := f.store.UpdateParts(parts[1].ID, All, change, Changed{Title: true})
+	if _, err := f.store.UpdateParts(parts[1].ID, All, change, Changed{Title: true}); err != nil {
+		t.Fatalf("update of the text of all the parts: %v", err)
+	}
+	parts = f.parts(t, parts[0].ID)
+	want(t, "titles", each(parts, func(t Transaction) string { return t.Title }), []string{"Laptop", "Laptop", "Laptop"})
+	want(t, "bills", f.periods(t, parts), []string{"2026-12", "2027-01", "2027-02"})
+	change.Value = 600000
+	_, err := f.store.UpdateParts(parts[1].ID, All, change, Changed{Value: true})
 	wantError(t, "update all", err, "installment 1/3 (transaction 1): bill 12/2026 of VISA is paid")
 	_, err = f.store.DeleteParts(parts[1].ID, All)
 	wantError(t, "delete all", err, "installment 1/3 (transaction 1): bill 12/2026 of VISA is paid")
 	// Nothing changed: an operation on a scope is all or nothing.
 	parts = f.parts(t, parts[0].ID)
-	want(t, "titles", each(parts, func(t Transaction) string { return t.Title }), []string{"Notebook", "Notebook", "Notebook"})
+	want(t, "values", each(parts, func(t Transaction) string { return strconv.FormatInt(t.Value(), 10) }), []string{"100000", "100000", "100000"})
 
-	// The parts after the paid bill can change. A change of the text
-	// keeps their bills.
-	if _, err := f.store.UpdateParts(parts[1].ID, Next, change, Changed{Title: true}); err != nil {
+	// The parts after the paid bill can change their value.
+	if _, err := f.store.UpdateParts(parts[1].ID, Next, change, Changed{Value: true}); err != nil {
 		t.Fatal(err)
 	}
 	parts = f.parts(t, parts[0].ID)
-	want(t, "titles", each(parts, func(t Transaction) string { return t.Title }), []string{"Notebook", "Laptop", "Laptop"})
+	want(t, "values", each(parts, func(t Transaction) string { return strconv.FormatInt(t.Value(), 10) }), []string{"100000", "300000", "300000"})
 	want(t, "bills", f.periods(t, parts), []string{"2026-12", "2027-01", "2027-02"})
 	// A date of the scope cannot put a part in the paid bill.
 	change.Date = "2026-11-20"

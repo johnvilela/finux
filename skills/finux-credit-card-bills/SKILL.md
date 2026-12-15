@@ -102,9 +102,12 @@ new balance of the account (`account_show`).
 
 ## A bill that is paid must change
 
-A paid bill is locked. An add, an edit or a delete of one of its
-transactions fails with `bill MM/YYYY of CODE is paid: delete its payment
-first`. To change it:
+A paid bill is locked. An add, a delete, or a change of the value, the
+type, the card, the date, the goal or `virtual` of one of its transactions
+fails with `bill MM/YYYY of CODE is paid: delete its payment first`. The
+title, the description, the category, the tags, `off_limit_mode` and
+`due_date` can change without that: do not delete the payment for them.
+To change the rest:
 
 1. Call `credit_card_unpay` for the card, with `bill` when it is not the
    last paid bill. It returns a message that tells what it will delete.
@@ -116,8 +119,10 @@ first`. To change it:
 `credit_card_unpay` fails when the bill that got the rest of a partial
 payment is also paid: delete the payment of that later bill first.
 
-For a purchase in installments, the parts in paid bills are locked and
-the others are not. A change with the scope `all` fails with
+For a purchase in installments, the money of the parts in paid bills is
+locked and the others are not. A change of the text, the category or the
+tags with the scope `all` goes to all the parts. A change of the money
+with the scope `all` fails with
 `installment K/N (transaction ID): bill MM/YYYY of CODE is paid` and
 changes nothing. Usually the right change is the scope `next` with the id
 of the first part in a bill that is not paid: the past stays as the bank

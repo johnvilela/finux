@@ -196,7 +196,10 @@ installments.
   follow by month.
 - The number of parts does not change. When you delete a part, the others
   keep their numbers: `3/10` stays `3/10`.
-- A part in a paid bill is locked. With `next` or `all`, one locked part
+- A part in a paid bill keeps its money. With `next` or `all`, a change of
+  the title, the description, the category or the tags goes to all the
+  parts, also to a part in a paid bill. A change of the value, the type,
+  the card, the date, the goal or `virtual` with one part in a paid bill
   stops the change of all the parts, and nothing changes. Use `next` from
   the first part in a bill that is not paid, or delete the payment first.
 - The user paid the rest of a purchase early: delete the parts that will
@@ -244,7 +247,7 @@ A bill has one status:
 | `open` | Today is on or before the closing date. It still gets transactions. It cannot be paid yet |
 | `closed` | The closing date passed and the due date did not. It waits for a payment |
 | `late` | The due date passed and the bill is not paid |
-| `paid` | It has a payment. It is locked |
+| `paid` | It has a payment. Its money is locked |
 
 The total of a bill is `carried` (what the bill before left) plus `spent`
 (its transactions). A bill with a total of zero or less is never late.
@@ -258,8 +261,11 @@ The total of a bill is `carried` (what the bill before left) plus `spent`
   still paid, and the rest goes to the next bill that is not paid, as its
   `carried` value. Finux calculates no interest: when the bank charges
   interest, that is a new expense on the card.
-- A paid bill is locked: Finux refuses a new transaction in it, and a
-  change or a delete of one of its transactions. To change them, delete the
+- A paid bill is locked: Finux refuses a new transaction in it, a delete
+  of one of its transactions, and a change of the value, the type, the
+  card, the date, the goal or `virtual` of one of them. The title, the
+  description, the category, the tags, `off_limit_mode` and `due_date`
+  can change while the bill stays paid. To change the rest, delete the
   payment first (`credit_card_unpay`, or `transaction_delete` of the
   payment). The bill opens again and the carried value comes back.
 - A payment cannot be edited: delete it and pay again.

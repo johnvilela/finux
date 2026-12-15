@@ -167,8 +167,9 @@ func TestCreditCardBills(t *testing.T) {
 	h.has(h.ok("tx", "4"), "Payment VISA 11/2026\n", "Type      payment\n", "Value     -R$ 600,00\n", "Account   NU  Nubank\n", "Payment   bill 11/2026 of VISA  Visa Gold\n")
 	h.has(h.ok("cc", "b", "VISA"), "paid", "R$ 600,00")
 
-	// A paid bill is locked.
-	h.fail(1, "bill 11/2026 of VISA is paid: delete its payment first", "tx", "e", "2", "--title", "X")
+	// A paid bill locks the money of its transactions, not their text.
+	h.ok("tx", "e", "2", "--title", "X")
+	h.fail(1, "bill 11/2026 of VISA is paid: delete its payment first; only the title", "tx", "e", "2", "--value", "1")
 	h.fail(1, "bill 11/2026 of VISA is paid", "tx", "d", "2", "--yes")
 	h.fail(1, "bill 11/2026 of VISA is paid", "tx", "a", "--title", "X", "--value", "1", "--account", "VISA", "--category", "FOOD", "--date", "11/10/2026")
 	h.fail(1, "a payment cannot change", "tx", "e", "4", "--title", "X")

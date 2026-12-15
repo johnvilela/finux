@@ -86,9 +86,11 @@ date, then closed until its due date, then late, until you pay it.
 
 A payment is a transaction of the type payment in the account. With a value
 smaller than the total, the bill is paid and the remaining value goes to the
-next bill. A paid bill is locked: to change its transactions, delete its
-payment first ('finux cc unpay' or 'finux tx delete' of the payment). Changes
-to the off-limit mode can be made while the bill stays paid.
+next bill. A paid bill locks the money of its transactions: the value, the
+type, the card, the date, the goal and the virtual mark. Their title,
+description, category, tags, off-limit mode and due date can change while the
+bill stays paid. To change the rest, delete the payment first ('finux cc
+unpay' or 'finux tx delete' of the payment).
 
 New closing and due days apply to the bills that do not exist yet.
 A permanent delete keeps each payment in its account, as an expense of the
