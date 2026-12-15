@@ -119,6 +119,15 @@ func webCodes(t *testing.T, data map[string]any, list, field string) string {
 	return strings.Join(values, " ")
 }
 
+func TestWebDuesInDateOrderAcrossBillsAndSchedules(t *testing.T) {
+	home := webHome(t)
+	on(t, home, "2026-11-17", "sc", "add", "--title", "Power", "--code", "POWER", "--value", "80", "--account", "INTER", "--category", "OTHER", "--type", "expense", "--date", "01/11/2026", "--every", "month")
+	data := webData(t, webHandler(""), "")
+	if got := webCodes(t, data, "dues", "code"); got != "POWER VISA RENT" {
+		t.Errorf("dues = %q, want POWER VISA RENT", got)
+	}
+}
+
 func TestWebGivesTheData(t *testing.T) {
 	webHome(t)
 	handler := webHandler("")

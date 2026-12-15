@@ -1292,12 +1292,13 @@ finux daemon restart
 
 Then open `http://127.0.0.1:8780/`. The page has four sections:
 
-- **Overview:** the income, the expenses and the net result of the dates in
-  view, with the change against the dates before; a chart of the expenses of
-  each day; the categories with the most expenses. Below them, the numbers of
-  today: the balance, what is to pay until the month ends, the money that is
-  free, the bills and the schedules that wait, the accounts, and what needs
-  your attention. Click a bar or a category to see its transactions.
+- **Overview** shows your current account balance, bills due by the end of
+  this month and the amount left or missing after those bills. The payment
+  list combines card bills and scheduled items in date order, with overdue
+  items first. Its totals cover all listed dates, including later months.
+  Alerts and individual account balances appear beside the list on wide
+  screens. Below, you can compare income, expenses and net amounts for the
+  selected period. Click a chart bar or category to see its transactions.
 - **Transactions:** a table with a search box and filters for the type, the
   accounts and credit cards, the categories and the tags. The line above the
   table adds the income and the expenses of the rows in view. Click the title

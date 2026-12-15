@@ -398,20 +398,34 @@
     go('transactions');
   }
 
-  function dueRow(due) {
-    const level = due.status === 'overdue' ? 'crit' : due.status === 'today' ? 'warn' : '';
+  function dueRow(due, places) {
+    const card = due.kind === 'bill' && places.get(due.code);
+    const title = due.kind === 'bill' ? due.title.replace(/^Bill /, msg('Bill ')) : due.title;
     return h('li', { class: due.owner ? 'other' : '' },
-      h('span', { class: 'date' }, dm(due.date)),
+      h('time', { class: 'date', datetime: due.date }, dm(due.date)),
+      h('span', { class: 'main' }, card && card.name + ' · ', title, due.owner && ' (' + due.owner + ')', due.on_card && h('span', { class: 'faint' }, msg(' · on a card'))),
       chip(due.code),
-      h('span', { class: 'main' }, due.kind === 'bill' ? due.title.replace(/^Bill /, msg('Bill ')) : due.title, due.owner && ' (' + due.owner + ')', due.on_card && h('span', { class: 'faint' }, msg(' · on a card'))),
-      level && pill(due.status === 'overdue' ? msg('Late') : msg('Today'), level),
       amount(due.amount.minor, due.currency, true));
+  }
+
+  function dueGroups(dues, places) {
+    // Dues arrive in date order. Show later bills separately from this month's projection.
+    const groups = new Map();
+    for (const due of dues) {
+      const key = due.date > state.data.month_end ? due.date.slice(0, 7) : due.status;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(due);
+    }
+    const titles = { overdue: msg('Overdue'), today: msg('Today'), upcoming: msg('Through ') + dm(state.data.month_end) };
+    return Array.from(groups, ([key, rows]) => h('section', { class: 'due-group' },
+      h('h4', { class: rows[0].status }, titles[key] || monthLong(key)),
+      h('ul', { class: 'rows dues' }, rows.map((due) => dueRow(due, places)))));
   }
 
   function attention(code, dues) {
     const d = state.data, items = [];
     const late = dues.filter((due) => due.status === 'overdue' && due.amount.minor < 0);
-    if (late.length) items.push([pill(msg('Late'), 'crit'), plural(late.length, 'payment') + msg(' late'), money(-late.reduce((sum, due) => sum + due.amount.minor, 0), code)]);
+    if (late.length) items.push([pill(msg('Late'), 'crit'), plural(late.length, 'payment'), money(-late.reduce((sum, due) => sum + due.amount.minor, 0), code)]);
     for (const a of d.accounts) if (a.currency === code && a.balance.minor < 0) items.push([pill(msg('Below zero'), 'crit'), a.name, a.balance.formatted]);
     for (const b of d.budgets) {
       if (b.currency !== code || !b.current || b.current.level === 'ok' || b.status === 'ended') continue;
@@ -421,11 +435,11 @@
     }
     for (const c of d.credit_cards) {
       const percent = c.limit.minor > 0 ? Math.round((c.used.minor / c.limit.minor) * 100) : 0;
-      if (c.currency === code && percent >= 70) items.push([pill(msg('Limit'), percent >= 90 ? 'crit' : 'warn'), c.name + (c.owner ? ' (' + c.owner + ')' : ''), percent + msg('% of the limit in use')]);
+      if (c.currency === code && percent >= 70) items.push([pill(msg('Limit'), percent >= 90 ? 'crit' : 'warn'), c.name + (c.owner ? ' (' + c.owner + ')' : ''), percent + msg('% used')]);
     }
     for (const n of d.notes) if (n.status === 'due') items.push([pill(msg('Note'), 'warn'), n.title, msg('since ') + dm(n.remind_on)]);
     if (!items.length) return h('p', { class: 'empty' }, msg('Nothing needs your attention today.'));
-    return h('ul', { class: 'rows' }, items.map(([mark, text, fact]) => h('li', null, mark, h('span', { class: 'main' }, text), h('span', { class: 'muted' }, fact))));
+    return h('ul', { class: 'rows alerts' }, items.map(([mark, text, fact]) => h('li', null, mark, h('span', { class: 'main' }, text), h('span', { class: 'muted' }, fact))));
   }
 
   function overview() {
@@ -476,22 +490,26 @@
     const free = balance - toPay, left = daysBetween(d.today, d.month_end) + 1;
     const others = d.accounts.filter((a) => a.currency !== code);
 
+    const payments = panel(msg('Due dates'), '',
+      dues.length ? dueGroups(dues, map) : h('p', { class: 'empty' }, msg('No payments due.')),
+      (listed > 0 || toReceive > 0) && h('div', { class: 'due-totals' },
+        h('h4', null, msg('All listed dates')),
+        h('ul', { class: 'rows' },
+          listed > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, msg('To pay from the accounts')), amount(-listed, code)),
+          toReceive > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, msg('To receive')), amount(toReceive, code, true)))));
+    const balances = panel(msg('Accounts'), others.length ? plural(others.length, 'more account') + msg(' in other currencies') : '', accounts.length ? h('ul', { class: 'rows' },
+      accounts.map((a) => h('li', { class: a.owner ? 'other' : '' }, chip(a.code, colorOf(a.color)), h('span', { class: 'main' }, a.name, a.owner && ' (' + a.owner + ')'), amount(a.balance.minor, code))),
+      own.length > 1 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'Total ' + code), amount(balance, code))) : h('p', { class: 'empty' }, msg('No accounts in ') + code + '.'));
+
     return [
       band(msg('Cash position'), msg('As of ') + dayLong(d.today),
         h('div', { class: 'cash strip' },
-          tile(msg('Available after bills'), money(free, code),
-            free < 0 ? msg('Shortfall through ') + dm(d.month_end) : money(Math.floor(free / left), code) + msg(' per day · ') + plural(left, 'day') + tr(' left', left === 1 ? ' restante' : ' restantes'), free < 0),
           tile(msg('Account balance'), money(balance, code), plural(own.length, 'account'), balance < 0),
-          tile(msg('Bills through ') + dm(d.month_end), money(toPay, code), late ? plural(late, 'payment') + msg(' overdue') : next ? msg('Next payment on ') + dm(next.date) : msg('No payments due'), false, late > 0)),
-        h('div', { class: 'grid cols-3' },
-          panel(msg('Upcoming and overdue'), '', dues.length ? h('ul', { class: 'rows' },
-            dues.map(dueRow),
-            listed > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, msg('To pay from the accounts')), amount(-listed, code)),
-            toReceive > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, msg('To receive')), amount(toReceive, code, true))) : h('p', { class: 'empty' }, msg('No payments due.'))),
-          panel(msg('Accounts'), others.length ? plural(others.length, 'more account') + msg(' in other currencies') : '', accounts.length ? h('ul', { class: 'rows' },
-            accounts.map((a) => h('li', { class: a.owner ? 'other' : '' }, chip(a.code, colorOf(a.color)), h('span', { class: 'main' }, a.name, a.owner && ' (' + a.owner + ')'), amount(a.balance.minor, code))),
-            own.length > 1 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'Total ' + code), amount(balance, code))) : h('p', { class: 'empty' }, msg('No accounts in ') + code + '.')),
-          panel(msg('Needs attention'), '', attention(code, counted)))),
+          tile(msg('Bills through ') + dm(d.month_end), money(toPay, code), late ? plural(late, 'payment') + msg(' overdue') : next ? msg('Next payment on ') + dm(next.date) : msg('No payments due'), false, late > 0),
+          tile(msg('Available after bills'), money(free, code),
+            free < 0 ? msg('Shortfall through ') + dm(d.month_end) : money(Math.floor(free / left), code) + msg(' per day · ') + plural(left, 'day') + tr(' left', left === 1 ? ' restante' : ' restantes'), free < 0)),
+        h('div', { class: 'grid cash-details' }, payments,
+          h('div', { class: 'grid cash-side' }, panel(msg('Needs attention'), '', attention(code, counted)), balances))),
       band(p.label, msg('Incomes and expenses. Transfers and payments of bills do not count.'),
         h('div', { class: 'panel strip' },
           tile(msg('Income'), money(now.income, code), change(sofar.income, before.income, p.before.label)),

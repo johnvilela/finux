@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 
 	"finux/src/account"
 	"finux/src/budget"
@@ -194,6 +196,10 @@ func gatherWeb(db *gorm.DB, all bool) (webDataJSON, error) {
 			Status: dueStatus(occurrence.Date, now), OnCard: view.OnCard, Owner: view.Account.Owner,
 		})
 	}
+	// Keep bills before schedules on the same day.
+	slices.SortStableFunc(data.Dues, func(a, b dueJSON) int {
+		return cmp.Compare(a.Date, b.Date)
+	})
 	transactions, err := transaction.NewStore(db).List(transaction.Filter{Mine: !all})
 	if err != nil {
 		return data, err
