@@ -60,7 +60,7 @@ func TestWebServesThePage(t *testing.T) {
 		}
 	}
 	// The page loads nothing from other computers.
-	for _, file := range []string{"/", "/app.js", "/pt-BR.js", "/app.css"} {
+	for _, file := range []string{"/", "/app.js", "/pt-BR.js", "/app.css", "/balance.svg"} {
 		got := webGet(t, handler, http.MethodGet, file, nil)
 		if got.Code != 200 || got.Body.Len() == 0 {
 			t.Errorf("%s = %d with %d bytes", file, got.Code, got.Body.Len())

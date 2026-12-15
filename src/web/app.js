@@ -213,6 +213,24 @@
 
   // --- Pieces ----------------------------------------------------------
 
+  const icons = {
+    overview: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    transactions: 'M3 8h18l-4-4M21 16H3l4 4',
+    cards: 'M5 5h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM3 10h18M7 15h3',
+    plans: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 12h.01',
+    reload: 'M20 10a8 8 0 1 0-1.5 7M20 4v6h-6',
+    system: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 3v18',
+    dark: 'M20.5 14a9 9 0 0 1-10.7-11 9 9 0 1 0 10.7 11Z',
+    light: 'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+    filters: 'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+    calendar: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m-7 3h2',
+    bell: 'M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 20a2.5 2.5 0 0 0 4 0',
+    wallet: 'M18 7V3L5 5q-2 .3-2 2v11q0 2 2 2h14q2 0 2-2V9q0-2-2-2H3M21 11h-4a2.5 2.5 0 0 0 0 5h4',
+  };
+  function icon(name) {
+    return s('svg', { class: 'icon ' + name, viewBox: '0 0 24 24', 'aria-hidden': 'true' }, s('path', { d: icons[name] }));
+  }
+
   const chip = (code, color) => h('span', { class: 'chip' }, color !== undefined && h('span', { class: 'dot', style: color ? { background: color } : null }), code);
   const pill = (text, level) => h('span', { class: 'pill ' + (level || '') }, text);
   const amount = (minor, code, plus) => h('span', { class: 'amount' + (plus && minor > 0 ? ' pos' : '') }, money(minor, code, plus));
@@ -271,7 +289,10 @@
   function setTheme() {
     if (state.theme === 'system') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.setAttribute('data-theme', state.theme);
-    $('theme').textContent = tr('Theme: ' + state.theme, 'Tema: ' + { system: 'sistema', light: 'claro', dark: 'escuro' }[state.theme]);
+    const name = tr('Theme: ' + state.theme, 'Tema: ' + { system: 'sistema', light: 'claro', dark: 'escuro' }[state.theme]);
+    $('theme').setAttribute('aria-label', name);
+    $('theme').title = name + ' · ' + msg('Change the theme');
+    replace($('theme'), icon(state.theme));
   }
 
   function go(view) {
@@ -490,14 +511,14 @@
     const free = balance - toPay, left = daysBetween(d.today, d.month_end) + 1;
     const others = d.accounts.filter((a) => a.currency !== code);
 
-    const payments = panel(msg('Due dates'), '',
+    const payments = panel([icon('calendar'), msg('Due dates')], '',
       dues.length ? dueGroups(dues, map) : h('p', { class: 'empty' }, msg('No payments due.')),
       (listed > 0 || toReceive > 0) && h('div', { class: 'due-totals' },
         h('h4', null, msg('All listed dates')),
         h('ul', { class: 'rows' },
           listed > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, msg('To pay from the accounts')), amount(-listed, code)),
           toReceive > 0 && h('li', { class: 'total' }, h('span', { class: 'main' }, msg('To receive')), amount(toReceive, code, true)))));
-    const balances = panel(msg('Accounts'), others.length ? plural(others.length, 'more account') + msg(' in other currencies') : '', accounts.length ? h('ul', { class: 'rows' },
+    const balances = panel([icon('wallet'), msg('Accounts')], others.length ? plural(others.length, 'more account') + msg(' in other currencies') : '', accounts.length ? h('ul', { class: 'rows' },
       accounts.map((a) => h('li', { class: a.owner ? 'other' : '' }, chip(a.code, colorOf(a.color)), h('span', { class: 'main' }, a.name, a.owner && ' (' + a.owner + ')'), amount(a.balance.minor, code))),
       own.length > 1 && h('li', { class: 'total' }, h('span', { class: 'main' }, 'Total ' + code), amount(balance, code))) : h('p', { class: 'empty' }, msg('No accounts in ') + code + '.'));
 
@@ -509,7 +530,7 @@
           tile(msg('Available after bills'), money(free, code),
             free < 0 ? msg('Shortfall through ') + dm(d.month_end) : money(Math.floor(free / left), code) + msg(' per day · ') + plural(left, 'day') + tr(' left', left === 1 ? ' restante' : ' restantes'), free < 0)),
         h('div', { class: 'grid cash-details' }, payments,
-          h('div', { class: 'grid cash-side' }, panel(msg('Needs attention'), '', attention(code, counted)), balances))),
+          h('div', { class: 'grid cash-side' }, panel([icon('bell'), msg('Needs attention')], '', attention(code, counted)), balances))),
       band(p.label, msg('Incomes and expenses. Transfers and payments of bills do not count.'),
         h('div', { class: 'panel strip' },
           tile(msg('Income'), money(now.income, code), change(sofar.income, before.income, p.before.label)),
@@ -849,11 +870,14 @@
     $('language').setAttribute('aria-label', msg('Language'));
     document.querySelector('.brand').setAttribute('aria-label', msg('Finux, overview'));
     $('tabs').setAttribute('aria-label', msg('Sections'));
-    for (const link of $('tabs').children) link.textContent = label(link.hash.slice(1));
-    $('reload').textContent = msg('Reload');
+    for (const link of $('tabs').children) {
+      const view = link.hash.slice(1);
+      replace(link, icon(view), label(view));
+    }
+    replace($('reload'), icon('reload'));
+    $('reload').setAttribute('aria-label', msg('Reload'));
     $('reload').title = msg('Read the data again');
-    $('theme').title = msg('Change the theme');
-    document.querySelector('.view-filters > summary').textContent = msg('View filters');
+    replace(document.querySelector('.view-filters > summary'), icon('filters'), msg('View filters'));
     hideTip();
     setTheme();
     render();

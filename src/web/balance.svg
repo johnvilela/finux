@@ -1,0 +1,34 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox="0 0 520 164" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".35">
+      <stop stop-color="#123682"/>
+      <stop offset=".56" stop-color="#2158bc"/>
+      <stop offset="1" stop-color="#74d9ff"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".6" x2=".9" y2="1">
+      <stop stop-color="#94efff"/>
+      <stop offset=".3" stop-color="#348cfb"/>
+      <stop offset=".68" stop-color="#1946ca"/>
+      <stop offset="1" stop-color="#2e209a"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="1" x2=".74" y2=".8">
+      <stop stop-color="#d8fcff"/>
+      <stop offset=".3" stop-color="#739bff"/>
+      <stop offset=".7" stop-color="#5c4ae2"/>
+      <stop offset="1" stop-color="#30269c"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#0c2b6e" stop-opacity=".4"/>
+      <stop offset=".45" stop-color="#102776" stop-opacity=".55"/>
+      <stop offset=".82" stop-color="#1546ba" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h520v164H0z"/>
+  <g stroke="#defaff" stroke-opacity=".55" stroke-width=".8">
+    <path fill="url(#fold)" d="M-10 56C152 217 304 159 393 51S507-1 543 28V180H-10Z"/>
+    <path fill="url(#edge)" d="M80 180C345 161 313-62 540-12V180Z"/>
+    <path fill="url(#fold)" d="M185 180C404 142 402-50 560 23V180Z"/>
+    <path fill="url(#edge)" d="M283 180C417 154 446 40 540 47V180Z"/>
+  </g>
+  <path fill="url(#shade)" d="M0 0h520v164H0z"/>
+</svg>
